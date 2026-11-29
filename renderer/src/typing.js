@@ -147,21 +147,49 @@ function islandsOf(node) {
   return out;
 }
 const islandKey = new PluginKey('nv-ltr-islands');
-function buildIslands(doc) {
+function islandDecos(doc, from = 0, to = doc.content.size) {
   const decos = [];
-  doc.descendants((node, pos) => {
+  doc.nodesBetween(from, to, (node, pos) => {
     if (node.type.spec.code) return false;
     if (!node.isTextblock) return true;
     for (const [a, b] of islandsOf(node)) decos.push(Decoration.inline(pos + 1 + a, pos + 1 + b, { class: 'nv-ltr', dir: 'ltr' }));
     return false;
   });
-  return DecorationSet.create(doc, decos);
+  return decos;
+}
+/** the top-level blocks touched by a transaction, as [from, to] in the new document */
+export function changedBlocks(tr) {
+  const doc = tr.doc;
+  const out = [];
+  tr.mapping.maps.forEach((map, i) => {
+    const rest = tr.mapping.slice(i + 1);
+    map.forEach((_a, _b, from, to) => {
+      let a = rest.map(from, -1);
+      let b = rest.map(to, 1);
+      a = Math.max(0, Math.min(a, doc.content.size));
+      b = Math.max(a, Math.min(b, doc.content.size));
+      const $a = doc.resolve(a);
+      const $b = doc.resolve(b);
+      const start = $a.depth ? $a.before(1) : (a > 0 && $a.nodeBefore ? a - $a.nodeBefore.nodeSize : a);
+      const end = $b.depth ? $b.after(1) : ($b.nodeAfter ? b + $b.nodeAfter.nodeSize : b);
+      out.push([start, end]);
+    });
+  });
+  return out;
 }
 export const ltrIslands = $prose(() => new Plugin({
   key: islandKey,
   state: {
-    init: (_, s) => buildIslands(s.doc),
-    apply: (tr, old) => (tr.docChanged ? buildIslands(tr.doc) : old),
+    init: (_, s) => DecorationSet.create(s.doc, islandDecos(s.doc)),
+    // an edit only redoes the blocks it touched (big files: a full rebuild per keystroke was slow)
+    apply: (tr, old) => {
+      if (!tr.docChanged) return old;
+      let set = old.map(tr.mapping, tr.doc);
+      for (const [from, to] of changedBlocks(tr)) {
+        set = set.remove(set.find(from, to, () => true).filter((d) => d.from >= from && d.to <= to)).add(tr.doc, islandDecos(tr.doc, from, to));
+      }
+      return set;
+    },
   },
   props: { decorations: (s) => islandKey.getState(s) },
 }));

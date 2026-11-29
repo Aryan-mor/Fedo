@@ -1,8 +1,9 @@
 // Editor wrapper: WYSIWYG (Milkdown Crepe) + source mode (CodeMirror)
 import { Crepe } from '@milkdown/crepe';
-import { autoPair, pairBackspace, pasteBehaviour, ltrIslands } from './typing.js';
+import { autoPair, pairBackspace, pasteBehaviour, ltrIslands, changedBlocks } from './typing.js';
 import { pmSearchPlugin, cmSearchExtension } from './search.js';
 import { tableCellSchema, tableHeaderSchema } from '@milkdown/kit/preset/gfm';
+import { syncHeadingIdPlugin } from '@milkdown/kit/preset/commonmark';
 import { textColorPlugins } from './textcolor.js';
 import { ICON, fa } from './ui.js';
 import { GOOGLE_ICON, TRANSLATE_ICON } from './translate.js';
@@ -125,20 +126,71 @@ const wordUndo = $prose(() => new Plugin({
   },
 }));
 const dirKey = new PluginKey('nv-dir');
+const dirChunkKey = new PluginKey('nv-dir-chunk');
 // A tab can force one side ('rtl' / 'ltr'). Lines keep the automatic direction (so words keep their order
 // exactly as in «خودکار»); only their alignment moves to that side, and lists, quotes and tables start there.
+// Building one decoration set for every block costs time that grows with the square of the block count, so
+// a big file is decorated top-down in small slices after it opens, and an edit only redoes the blocks it touched.
+const DIR_SLICE = 400; // top-level blocks per slice
+const BIG_DOC = 3000; // top-level blocks
 const dirPlugin = $prose(() => new Plugin({
   key: dirKey,
   state: {
-    init: (_, state) => ({ force: null, set: buildDirDecos(state.doc, null) }),
+    init: (_, state) => ({ force: null, ...dirStart(state.doc, null) }),
     apply: (tr, old) => {
       const m = tr.getMeta(dirKey);
       const force = m !== undefined ? m : old.force;
-      return tr.docChanged || force !== old.force ? { force, set: buildDirDecos(tr.doc, force) } : old;
+      if (force !== old.force) return { force, ...dirStart(tr.doc, force) };
+      let { set, done } = old;
+      if (tr.docChanged) {
+        set = set.map(tr.mapping, tr.doc);
+        done = tr.mapping.map(done, 1);
+        for (const [from, to] of changedBlocks(tr)) {
+          if (from >= done) continue; // not decorated yet: its slice is still to come
+          const end = Math.min(to, done);
+          set = set.remove(set.find(from, end, () => true).filter((d) => d.from >= from && d.to <= end)).add(tr.doc, dirDecos(tr.doc, from, end, force));
+        }
+      }
+      if (tr.getMeta(dirChunkKey) && done < tr.doc.content.size) {
+        const next = sliceEnd(tr.doc, done);
+        set = set.add(tr.doc, dirDecos(tr.doc, done, next, force));
+        done = next;
+      }
+      return set === old.set && done === old.done ? old : { force, set, done };
     },
   },
   props: { decorations: (state) => dirKey.getState(state).set },
+  // the remaining slices, one per idle moment, so the window keeps answering while they are drawn
+  view: (view) => {
+    let timer = null;
+    const step = () => {
+      timer = null;
+      if (view.isDestroyed) return;
+      const st = dirKey.getState(view.state);
+      if (st.done < view.state.doc.content.size) view.dispatch(view.state.tr.setMeta(dirChunkKey, true).setMeta('addToHistory', false));
+    };
+    const plan = () => {
+      // very long documents: blocks far off screen skip layout (see .nv-big in style.css)
+      view.dom.classList.toggle('nv-big', view.state.doc.childCount > BIG_DOC);
+      if (timer || view.isDestroyed) return;
+      if (dirKey.getState(view.state).done >= view.state.doc.content.size) return;
+      timer = (window.requestIdleCallback || setTimeout)(step, { timeout: 60 });
+    };
+    plan();
+    return { update: plan, destroy: () => { if (timer) (window.cancelIdleCallback || clearTimeout)(timer); } };
+  },
 }));
+/** end position of the next slice of top-level blocks starting at pos */
+function sliceEnd(doc, pos) {
+  const i = doc.resolve(pos).index(0);
+  let end = pos;
+  for (let k = i; k < Math.min(doc.childCount, i + DIR_SLICE); k++) end += doc.child(k).nodeSize;
+  return Math.max(end, Math.min(pos + 1, doc.content.size));
+}
+function dirStart(doc, force) {
+  const done = sliceEnd(doc, 0);
+  return { set: DecorationSet.create(doc, dirDecos(doc, 0, done, force)), done };
+}
 /** align: 'rtl' | 'ltr' forces one side, anything else = automatic (by each block's text) */
 export function setForcedDir(crepe, align) {
   const force = align === 'rtl' || align === 'ltr' ? align : null;
@@ -148,9 +200,10 @@ export function setForcedDir(crepe, align) {
     view.dispatch(view.state.tr.setMeta(dirKey, force).setMeta('addToHistory', false));
   } catch { /* editor not ready yet */ }
 }
-function buildDirDecos(doc, force) {
+/** direction decorations for the blocks between from and to (top-level block boundaries) */
+function dirDecos(doc, from, to, force) {
   const decos = [];
-  doc.descendants((node, pos) => {
+  doc.nodesBetween(from, to, (node, pos) => {
     const t = node.type.name;
     if (LTR_ONLY.has(t)) {
       // plain-text blocks (no language) wrap and follow their text; real code keeps LTR + scrolling
@@ -171,7 +224,7 @@ function buildDirDecos(doc, force) {
     }
     return !node.isTextblock;
   });
-  return DecorationSet.create(doc, decos);
+  return decos;
 }
 
 // ---------- a click never scrolls the page by itself ----------
@@ -416,6 +469,9 @@ export async function createEditor(root, markdownText, hooks) {
   crepe.editor.use(wordUndo).use(dirPlugin).use(focusPlugin).use(autoPair).use(pairBackspace).use(pasteBehaviour).use(ltrIslands).use(pmSearchPlugin).use(noPointerScroll)
     .use(naturalAlign(tableCellSchema)).use(naturalAlign(tableHeaderSchema)).use(textColorPlugins);
   for (const p of hooks.plugins || []) crepe.editor.use(p);
+  // Milkdown stores an id on every heading with one edit per heading, which freezes big files on open;
+  // Fedo does not use the stored ids (headings still get one when drawn, from their text)
+  await crepe.editor.remove(syncHeadingIdPlugin);
   crepe.on((api) => {
     api.markdownUpdated((_ctx, md) => hooks.onChange(md));
     api.selectionUpdated(() => hooks.onSelection && hooks.onSelection());

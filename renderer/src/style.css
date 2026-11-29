@@ -193,3 +193,7 @@ html.kbd-fa .milkdown .ProseMirror > p.crepe-placeholder::before { content: 'Ø§Û
 .pane .source[data-align] .cm-line { unicode-bidi: plaintext; }
 .pane .source[data-align='rtl'] .cm-line { text-align: right !important; }
 .pane .source[data-align='ltr'] .cm-line { text-align: left !important; }
+
+/* very long documents (thousands of blocks): blocks far off screen skip layout and painting until they come near.
+   Only there, because it also clips anything drawn outside a block */
+.milkdown .ProseMirror.nv-big > * { content-visibility: auto; contain-intrinsic-size: auto 3em; }
