@@ -531,8 +531,15 @@ export default {
   'ext.translate.targetHint': 'وقتی روی خودکار است، فارسی را به انگلیسی و انگلیسی را به فارسی ترجمه می‌کند',
 
   // ---------- File ----------
+  'file.copyDirtyText': 'فایلی که الان روی دیسک است این تغییرات را ندارد. اول ذخیره کنم و بعد کپی کنم؟',
+  'file.copyDirtyTitle': 'تغییرات «{name}» هنوز ذخیره نشده',
   'file.copyFile': 'کپی فایل',
   'file.copyPath': 'کپی مسیر فایل',
+  'file.copyPrevious': 'کپی نسخه‌ی قبلی',
+  'file.copySaveAndCopy': 'ذخیره و کپی',
+  'file.copySaveAndCopyAsk': 'ذخیره و کپی…',
+  'file.copyUntitledText': 'برای کپی کردن، اول باید فایل شود. پنجره‌ی ذخیره باز می‌شود و بعد از ذخیره، فایل کپی می‌شود.',
+  'file.copyUntitledTitle': 'این سند هنوز ذخیره نشده',
   'file.openFile': 'باز کردن فایل…',
   'file.showInFolder': 'نمایش در پوشه',
 
@@ -1111,6 +1118,7 @@ export default {
   'toast.fileMovedOrDeleted': 'این فایل جابه‌جا یا حذف شده است',
   'toast.fileNotFound': 'فایل «{name}» پیدا نشد',
   'toast.fileRenamed': 'نام فایل تغییر کرد',
+  'toast.fileSavedCopied': 'ذخیره و کپی شد',
   'toast.imageCopied': 'تصویر کپی شد',
   'toast.imageCopyFailed': 'کپی تصویر انجام نشد',
   'toast.imageDownloadFailed': 'دانلود تصویر انجام نشد',

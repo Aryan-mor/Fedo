@@ -531,8 +531,15 @@ export default {
   'ext.translate.targetHint': 'On Auto, translates Persian to English and English to Persian',
 
   // ---------- File ----------
+  'file.copyDirtyText': 'The file on disk doesn\'t have these changes. Save first, then copy?',
+  'file.copyDirtyTitle': 'Changes to "{name}" aren\'t saved yet',
   'file.copyFile': 'Copy file',
   'file.copyPath': 'Copy file path',
+  'file.copyPrevious': 'Copy previous version',
+  'file.copySaveAndCopy': 'Save & copy',
+  'file.copySaveAndCopyAsk': 'Save & copy…',
+  'file.copyUntitledText': 'To copy it, it has to be a file first. The save window opens, and the file is copied once it\'s saved.',
+  'file.copyUntitledTitle': 'This document isn\'t saved yet',
   'file.openFile': 'Open file…',
   'file.showInFolder': 'Show in folder',
 
@@ -1111,6 +1118,7 @@ export default {
   'toast.fileMovedOrDeleted': 'This file was moved or deleted',
   'toast.fileNotFound': 'File "{name}" not found',
   'toast.fileRenamed': 'File renamed',
+  'toast.fileSavedCopied': 'Saved and copied',
   'toast.imageCopied': 'Image copied',
   'toast.imageCopyFailed': 'Could not copy image',
   'toast.imageDownloadFailed': 'Could not download image',

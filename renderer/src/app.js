@@ -1467,17 +1467,33 @@ function tabMenu(t, x, y) {
     vtabsSwitch(),
     'sep',
     { icon: ICON.folder, label: tr('file.showInFolder'), disabled: !t.path, run: () => api.reveal(t.path) },
-    { icon: ICON.file, label: tr('file.copyFile'), disabled: !t.path, run: () => copyFileToClipboard(t) },
+    { icon: ICON.file, label: tr('file.copyFile'), run: () => copyFileToClipboard(t) },
     { icon: ICON.copy, label: tr('file.copyPath'), disabled: !t.path, run: () => { navigator.clipboard.writeText(t.path); toast(tr('toast.pathCopied'), 'ok'); } },
     { icon: ICON.history, label: tr('toolbar.history'), key: 'Ctrl+Shift+H', disabled: !t.path, run: () => { activateTab(t.id); historyPanel.show(); } },
   ], x, y);
 }
 
 /** the saved file itself goes on the clipboard (paste it into a folder, a chat, an email) */
+// The copy is the file on disk: with unsaved changes (or no file yet) ask first, so nobody sends an
+// outdated file without knowing it. «کپی نسخه‌ی قبلی» copies the disk version as it is.
 async function copyFileToClipboard(t) {
-  if (!t.path) return;
+  let saved = false;
+  if (!t.path || t.dirty) {
+    const r = await modal(!t.path ? {
+      title: tr('file.copyUntitledTitle'), text: tr('file.copyUntitledText'),
+      buttons: [{ label: tr('common.cancel'), value: null }, { label: tr('file.copySaveAndCopyAsk'), value: 'save', primary: true }],
+    } : {
+      title: tr('file.copyDirtyTitle', { name: tabTitle(t) }), text: tr('file.copyDirtyText'),
+      buttons: [{ label: tr('file.copyPrevious'), value: 'old', aside: true }, { label: tr('common.cancel'), value: null }, { label: tr('file.copySaveAndCopy'), value: 'save', primary: true }],
+    });
+    if (!r) return;
+    if (r === 'save') {
+      if (!(await save(t)) || !t.path) return; // a failed save shows its own error; nothing is copied
+      saved = true;
+    }
+  }
   if (!(await api.copyFile(t.path))) { toast(tr('toast.copyFileFailed'), 'err'); return; }
-  toast(t.dirty ? tr('toast.fileCopiedDirty') : tr('toast.fileCopied'), 'ok');
+  toast(saved ? tr('toast.fileSavedCopied') : t.dirty ? tr('toast.fileCopiedDirty') : tr('toast.fileCopied'), 'ok');
 }
 
 const vtabsSwitch = () => ({ icon: ICON.vtabs, label: tr('settings.look.verticalTabs'), switch: () => !!settings.verticalTabs, run: () => updateSettings({ verticalTabs: !settings.verticalTabs }) });
