@@ -223,22 +223,29 @@ const focusPlugin = $prose(() => new Plugin({
 }));
 
 // ---------- mermaid preview (loaded lazily) ----------
+// Mermaid sizes every label box for the font it is given, so it gets the document's own font (and waits
+// for it to load); style.css keeps the editor's text styles (line height, wrapping…) out of the diagram.
 let mermaidP = null;
 let mermaidDark = false;
 let mermaidSeq = 0;
+const MMD_SIZE = 16;
 export function setMermaidDark(d) {
   mermaidDark = d;
-  if (mermaidP) mermaidP.then((m) => m.initialize({ startOnLoad: false, theme: d ? 'dark' : 'default', securityLevel: 'strict' }));
+}
+/** render one diagram with the current theme and document font; resolves to { svg } (also used by export) */
+export async function mermaidSVG(id, content) {
+  if (!mermaidP) mermaidP = import('mermaid').then((m) => m.default);
+  const m = await mermaidP;
+  const font = getComputedStyle(document.documentElement).getPropertyValue('--font-text').trim() || "'Vazirmatn', 'Segoe UI', sans-serif";
+  await document.fonts.load(`${MMD_SIZE}px ${font}`, 'آب ab').catch(() => {});
+  m.initialize({
+    startOnLoad: false, theme: mermaidDark ? 'dark' : 'default', securityLevel: 'strict',
+    fontFamily: font, themeVariables: { fontFamily: font, fontSize: MMD_SIZE + 'px' },
+  });
+  return m.render(id, content);
 }
 function renderMermaid(content, apply) {
-  if (!mermaidP) {
-    mermaidP = import('mermaid').then((m) => {
-      m.default.initialize({ startOnLoad: false, theme: mermaidDark ? 'dark' : 'default', securityLevel: 'strict' });
-      return m.default;
-    });
-  }
-  mermaidP
-    .then((m) => m.render('nv-mmd-' + ++mermaidSeq, content))
+  mermaidSVG('nv-mmd-' + ++mermaidSeq, content)
     .then(({ svg }) => apply(svg))
     .catch((e) => apply(`<pre class="nv-mmd-err">${String(e.message || e).replace(/</g, '&lt;')}</pre>`));
 }

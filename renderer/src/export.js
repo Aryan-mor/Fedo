@@ -1,7 +1,7 @@
 // Export the current document as standalone HTML or PDF
 import katex from 'katex';
 import katexCSS from 'katex/dist/katex.min.css?inline';
-import { dirOfText } from './editor.js';
+import { dirOfText, mermaidSVG } from './editor.js';
 
 const AUTO = 'p,h1,h2,h3,h4,h5,h6,li,ul,ol,blockquote,table,td,th,figcaption';
 
@@ -67,7 +67,10 @@ li[data-checked] { list-style: none; }
 li[data-checked]::before { content: '☐'; margin-inline-end: 6px; }
 li[data-checked='true']::before { content: '☑'; }
 .katex-display { direction: ltr; }
-.mermaid svg { max-width: 100%; }
+.mermaid svg { max-width: 100%; direction: ltr; text-align: left; white-space: normal; line-height: normal; letter-spacing: normal; word-spacing: normal; }
+.mermaid svg foreignObject { overflow: visible; }
+.mermaid svg :is(p, span, div) { line-height: 1.5; margin: 0; }
+.mermaid svg foreignObject p { unicode-bidi: plaintext; }
 @media print { body { background: #fff; } article { padding: 0; } html.continuous article { padding: 40px 48px; max-width: none; } html.continuous body { margin: 0; } }
 html.continuous article { max-width: none; padding: 40px 48px; }
 html.continuous { overflow: hidden; }
@@ -76,11 +79,11 @@ html.continuous { overflow: hidden; }
 async function renderMermaidBlocks(doc) {
   const blocks = [...doc.querySelectorAll('pre[data-language="mermaid"], pre code.language-mermaid')].map((n) => n.closest('pre'));
   if (!blocks.length) return;
-  const mermaid = (await import('mermaid')).default;
   let i = 0;
   for (const pre of blocks) {
     try {
-      const { svg } = await mermaid.render('nv-exp-' + ++i, pre.textContent);
+      // same font, theme and sizing as the editor preview
+      const { svg } = await mermaidSVG('nv-exp-' + ++i, pre.textContent);
       const div = doc.createElement('div');
       div.className = 'mermaid';
       div.innerHTML = svg;
