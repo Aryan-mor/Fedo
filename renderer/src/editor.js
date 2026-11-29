@@ -249,6 +249,38 @@ function renderMermaid(content, apply) {
     .then(({ svg }) => apply(svg))
     .catch((e) => apply(`<pre class="nv-mmd-err">${String(e.message || e).replace(/</g, '&lt;')}</pre>`));
 }
+// mermaid blocks open showing only the diagram («ویرایش» brings the code back). Milkdown mounts a code block
+// only near the screen and unmounts it again off screen, so this runs on every mount (its new «.tools» bar).
+// A block mounted empty is one the user is writing: it keeps its code in view.
+function mermaidPreviewOnly(root) {
+  const done = new WeakSet();
+  const fold = (block, tries = 0) => {
+    if (!block.isConnected) return;
+    const tools = block.querySelector(':scope > .tools');
+    if (!tools) {
+      // still the plain placeholder: the mount will come back here through the observer
+      if (!block.querySelector(':scope > .milkdown-code-block-placeholder') && tries < 30) requestAnimationFrame(() => fold(block, tries + 1));
+      return;
+    }
+    if (done.has(tools)) return;
+    const lang = tools.querySelector('.language-button');
+    const code = block.querySelector(':scope > .codemirror-host .cm-content');
+    const btn = tools.querySelector('.preview-toggle-button');
+    if (lang && (lang.firstChild?.textContent || '').trim().toLowerCase() !== 'mermaid') { done.add(tools); return; }
+    if (code && !code.textContent.trim()) { done.add(tools); return; }
+    if (!lang || !code || !btn) { if (tries < 30) requestAnimationFrame(() => fold(block, tries + 1)); return; }
+    done.add(tools);
+    if (!block.contains(document.activeElement) && !block.querySelector(':scope > .codemirror-host.hidden')) btn.click();
+  };
+  const scan = (n) => {
+    if (n.nodeType !== 1) return;
+    if (n.classList.contains('milkdown-code-block')) fold(n);
+    else if (n.classList.contains('tools') && n.parentElement?.classList.contains('milkdown-code-block')) fold(n.parentElement);
+    else if (n.firstElementChild) n.querySelectorAll('.milkdown-code-block').forEach((b) => fold(b));
+  };
+  scan(root);
+  new MutationObserver((list) => { for (const m of list) m.addedNodes.forEach(scan); }).observe(root, { childList: true, subtree: true });
+}
 
 const COLOR_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><text x="12" y="15.5" text-anchor="middle" font-size="15" font-weight="800" fill="currentColor" font-family="Vazirmatn, sans-serif">آ</text><rect x="5" y="18.5" width="14" height="3" rx="1.5" fill="var(--nv-last-color, #D93A3A)"/></svg>';
 
@@ -370,6 +402,7 @@ export async function createEditor(root, markdownText, hooks) {
     api.selectionUpdated(() => hooks.onSelection && hooks.onSelection());
   });
   await crepe.create();
+  mermaidPreviewOnly(root);
   return crepe;
 }
 
