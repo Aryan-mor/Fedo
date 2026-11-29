@@ -105,13 +105,20 @@ export function aiIconHTML(st = set()) {
   const d = (AI_ICONS[st.aiIcon | 0] || AI_ICONS[0])[1];
   return S(d);
 }
-/** the toolbar button: icon + name; the name is painted again when it changes */
-export const toolbarIcon = () => `<span class="fd-tbi">${aiIconHTML()}</span>`;
+/** the toolbar button: icon + name; the name is painted again when it changes.
+ * Milkdown passes toolbar icons through DOMPurify, which drops file: image URLs (the installed app),
+ * so the face goes in as a background image instead of an <img>. */
+function toolbarInner(st = set()) {
+  const ch = charOf(st);
+  if (!ch.face) return aiIconHTML(st);
+  return `<span class="fd-face fd-face-bg" role="img" style="background-image:url('${String(ch.face).replace(/'/g, '%27')}')"></span>`;
+}
+export const toolbarIcon = () => `<span class="fd-tbi">${toolbarInner()}</span>`;
 export function paintBrand() {
   // the whole assistant can be switched off; its name beside the face is optional
   document.body.classList.toggle('no-ai', !aiOn());
   document.body.classList.toggle('ai-noname', set().aiShowName === false);
-  document.querySelectorAll('.fd-tbi').forEach((n) => { n.innerHTML = aiIconHTML(); });
+  document.querySelectorAll('.fd-tbi:not(.pr)').forEach((n) => { n.innerHTML = toolbarInner(); });
   document.querySelectorAll('.fd-tbn, #btn-fedora .nm').forEach((n) => { n.textContent = aiName(); });
   document.querySelectorAll('#btn-fedora .ic').forEach((n) => { n.innerHTML = aiIconHTML(); });
   document.querySelectorAll('.fd-work-tx').forEach((n) => { if (n.dataset.kind) n.textContent = workText(n.dataset.kind); });

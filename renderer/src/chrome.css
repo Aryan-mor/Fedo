@@ -1657,6 +1657,7 @@ button.fd-tok.btn:hover { background: color-mix(in srgb, var(--ai) 20%, transpar
 .ic:has(> .fd-face) { overflow: visible; }
 .fd-tbi:has(> .fd-face) { width: 22px; height: 22px; }
 .fd-tbi img.fd-face { width: 22px; height: 22px; }
+.fd-tbi .fd-face-bg { width: 22px; height: 22px; background: center / contain no-repeat; }
 #btn-fedora .ic:has(> .fd-face) { width: 28px; height: 28px; margin-block: -6px; }
 #btn-fedora .ic img.fd-face { width: 28px; height: 28px; }
 #btn-fedora:has(.fd-face) { padding-inline-start: 5px; padding-inline-end: 14px; }
