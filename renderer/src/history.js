@@ -162,7 +162,7 @@ export function createHistoryPanel(root, { getTab, getContent, restore, snapshot
     });
     if (!ok) return;
     await restore(await read(v.id));
-    toast(t('history.restoredToast'));
+    toast(t('history.restoredToast'), 4000);
     refresh();
   }
   async function doLabel() {

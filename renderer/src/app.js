@@ -3188,7 +3188,9 @@ async function replaceAllText() {
   if (!ok) return;
   const done = e.replaceAll(r);
   updateFindCount();
-  toast(tr('find.replacedToast', { n: fa(done) }));
+  // the toast offers Ctrl+Z, and undo only works with the editor focused
+  focusEditor(active());
+  toast(tr('find.replacedToast', { n: fa(done), key: 'Ctrl+Z' }), 4000);
 }
 // each ready-made action shows how many places it would touch, before anything is applied
 function presetCount(t, p) {
@@ -3235,7 +3237,8 @@ async function runPreset(p) {
   if (!ok) return;
   pmApplyEdits(v, edits);
   runFind();
-  toast(tr('find.fixedToast', { n: fa(edits.length) }));
+  focusEditor(t);
+  toast(tr('find.fixedToast', { n: fa(edits.length), key: 'Ctrl+Z' }), 4000);
 }
 function setupFindInputs() {
   const q = $('#find-q');
@@ -4100,7 +4103,10 @@ let booted = false;
 const earlyOpen = [];
 api.onOpenPath((p) => (booted ? openPath(p) : earlyOpen.push(p)));
 api.onFileChanged((p) => onExternalChange(p));
-api.onUiLangChanged(() => {
+api.onUiLangChanged(async () => {
+  // take the new uiLang from disk, or this window's next settings save would write the old language back
+  const disk = await api.getSettings().catch(() => null);
+  if (disk && disk.uiLang) settings.uiLang = disk.uiLang;
   if (tabs.some((tab) => tab.dirty) || !settings.restoreSession) toast(tr('settings.look.uiLangRestart'), 6000, null, 'info');
   else location.reload();
 });
