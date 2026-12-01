@@ -300,11 +300,14 @@ function buildMenu(items, level, detached = false) {
   openMenus.push(m);
   return m;
 }
-/** place menu at x (right edge in RTL, left edge in LTR), flipping to `altX` if there is no room */
-function place(m, x, y, altX) {
+/**
+ * place menu at x (right edge in RTL, left edge in LTR), flipping to `altX` if there is no room.
+ * `end`: x is the menu's right edge in both languages (for buttons that sit at the right end of the window)
+ */
+function place(m, x, y, altX, end = false) {
   const r = m.getBoundingClientRect();
   let left;
-  if (langDir() === 'rtl') {
+  if (langDir() === 'rtl' || end) {
     left = x - r.width;
     if (left < 14) left = altX != null ? Math.min(altX, window.innerWidth - r.width - 14) : 14;
   } else {
@@ -315,11 +318,11 @@ function place(m, x, y, altX) {
   m.style.left = left + 'px';
   m.style.top = Math.max(10, Math.min(y, window.innerHeight - r.height - 10)) + 'px';
 }
-export function showMenu(items, x, y, onClose = null) {
+export function showMenu(items, x, y, onClose = null, end = false) {
   closeMenu();
   onMenuClose = onClose;
   const m = buildMenu(items, 0);
-  place(m, x, y);
+  place(m, x, y, undefined, end);
   setTimeout(() => {
     outsideHandler = (e) => { if (!openMenus.some((n) => n.contains(e.target))) closeMenu(); };
     document.addEventListener('mousedown', outsideHandler, true);

@@ -557,7 +557,9 @@ function card(cls, label, t, range, onEsc) {
     const r = range.anchor.getBoundingClientRect();
     const w = box.offsetWidth;
     box.style.top = r.bottom + 6 + 'px';
-    box.style.left = Math.max(10, Math.min(r.left, innerWidth - w - 10)) + 'px';
+    // a button in the right half of the window: the card lines up with its right edge
+    const atEnd = r.left + r.width / 2 > innerWidth / 2;
+    box.style.left = Math.max(10, Math.min(atEnd ? r.right - w : r.left, innerWidth - w - 10)) + 'px';
     box.style.right = 'auto';
   };
   const onDown = (e) => {

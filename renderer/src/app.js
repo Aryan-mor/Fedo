@@ -133,14 +133,14 @@ function buildLayout() {
   const app = $('#app');
   app.innerHTML = '';
   const topbar = el('div', { id: 'topbar' },
-    el('div', { class: 'cap' },
+    el('div', { class: 'cap', id: 'cap-menu' },
       el('button', { class: 'icon-btn', id: 'btn-menu', title: tr('toolbar.mainMenu'), html: ICON.menu, onclick: (e) => openMainMenu(e.currentTarget) })),
     el('button', { id: 'upd-pill', hidden: true, onclick: (e) => openUpdatePop(e.currentTarget) }),
     el('div', { class: 'cap tabstrip', id: 'tabstrip' },
       el('div', { id: 'tabs' }),
       el('button', { class: 'icon-btn', id: 'btn-newtab', title: tr('menu.file.newTab'), html: ICON.plus, onclick: () => newTab() })),
     el('div', { class: 'grow' }),
-    el('div', { class: 'cap' },
+    el('div', { class: 'cap', id: 'cap-actions' },
       el('button', { class: 'icon-btn', id: 'btn-split', title: tr('toolbar.split'), 'aria-label': tr('toolbar.split'), 'aria-pressed': 'false', html: ICON_SPLIT, onclick: () => toggleSplit() }),
       el('button', { class: 'icon-btn', id: 'btn-pin', title: tr('toolbar.pin'), 'aria-label': tr('toolbar.pin'), 'aria-pressed': 'false', html: ICON.pin, onclick: () => togglePin() }),
       el('button', { class: 'icon-btn', id: 'btn-history', title: tr('toolbar.history'), html: ICON.history, onclick: () => historyPanel.toggle() }),
@@ -1915,9 +1915,10 @@ function saveModal(t, as) {
     inp.placeholder = tr('save.fileNamePlaceholder');
     const tail = el('span', { class: 'sv-tail', dir: 'ltr' });
     const nameBox = el('label', { class: 'sv-field', for: 'sv-name' }, inp, tail);
-    const chips = el('div', { class: 'sv-chips' });
+    // as in the design (both languages): «date and time» at the top right, the edit pencil at the top left
+    const chips = el('div', { class: 'sv-chips', dir: 'rtl' });
     const names = el('div', { class: 'sv-names' });
-    const stampBtn = el('button', { class: 'sv-chip sv-stamp', title: tr('save.stampTip'), 'aria-pressed': 'false',
+    const stampBtn = el('button', { class: 'sv-chip sv-stamp', dir: langDir(), title: tr('save.stampTip'), 'aria-pressed': 'false',
       onclick: () => { stamp = !stamp; paint(); inp.focus(); } }, el('span', { class: 'ic', html: ICON.clock }), el('span', {}, tr('save.stamp')));
     const editBtn = el('button', { class: 'sv-chip icon sv-edit', title: tr('save.editPresets'), 'aria-label': tr('save.editPresets'), html: ICON.edit,
       onclick: async () => { ov.style.visibility = 'hidden'; await editNamePresets(); ov.style.visibility = ''; renderChips(); inp.focus(); } });
@@ -2661,7 +2662,7 @@ function openUpdatePop(anchor) {
     return root;
   };
   const r = anchor.getBoundingClientRect();
-  showMenu([{ panel, className: 'upd-menu' }], langDir() === 'rtl' ? r.right : r.left, r.bottom + 8);
+  showMenu([{ panel, className: 'upd-menu' }], r.right, r.bottom + 8, null, true);
 }
 
 /** unsaved work is saved (or explicitly dropped) before the installer closes the app */
@@ -3082,7 +3083,7 @@ function openMainMenu(anchor) {
     { icon: ICON.settings, label: tr('settings.title'), key: 'Ctrl+,', run: () => openSettings() },
     { icon: ICON.keyboard, label: tr('menu.shortcuts'), run: showShortcuts },
     { icon: ICON.download, label: tr('settings.sec.update'), badge: updReady() ? tr('update.versionReadyBadge', { v: faVer(upd.version) }) : null, run: () => openSettings('update') },
-  ], langDir() === 'rtl' ? r.right : r.left, r.bottom + 8, () => anchor.classList.remove('open'));
+  ], r.right, r.bottom + 8, () => anchor.classList.remove('open'), true);
 }
 
 const showShortcuts = () => openSettings('keys');

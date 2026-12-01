@@ -20,6 +20,16 @@ svg.flip { transform: scaleX(-1); }
 }
 #topbar .cap, #topbar button, #topbar .tab, #topbar .tgroup { -webkit-app-region: no-drag; }
 #topbar .grow { flex: 1; align-self: stretch; min-width: 24px; }
+/* English keeps the window's layout from Persian (as in the En pages of the design): the document actions and
+   the tabs on the left, Fedora and the main menu on the right; the files sidebar on the right, vertical tabs
+   and version history on the left */
+html[dir='ltr'] #cap-actions { order: 1; }
+html[dir='ltr'] #tabstrip { order: 2; }
+html[dir='ltr'] #topbar > .grow { order: 3; }
+html[dir='ltr'] #btn-fedora { order: 4; }
+html[dir='ltr'] #upd-pill { order: 5; }
+html[dir='ltr'] #cap-menu { order: 6; }
+html[dir='ltr'] #main { flex-direction: row-reverse; }
 
 .cap { display: flex; align-items: center; gap: 2px; background: var(--ctl); border-radius: 999px; padding: 3px; flex: none; }
 .icon-btn {
