@@ -2390,7 +2390,7 @@ async function renderTree(force = false) {
     if (n.type === 'dir') {
       const head = el('div', { class: 'tree-item tree-dir', html: ICON.folder }, el('span', { dir: bidi(n.name) }, n.name));
       head.addEventListener('click', () => head.classList.toggle('collapsed'));
-      return [head, el('div', { class: 'tree-children' }, build(n.children))];
+      return [head, el('div', { class: 'tree-children' }, build(n.children).flat())];
     }
     const item = el('div', { class: 'tree-item', 'data-path': n.path, title: n.path, html: ICON.file }, el('span', { dir: bidi(n.name) }, n.name.replace(/\.(md|markdown|mdown|mkd)$/i, '')));
     item.addEventListener('click', () => openPath(n.path));
