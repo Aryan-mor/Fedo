@@ -4,6 +4,7 @@ import { autoPair, pairBackspace, pasteBehaviour, ltrIslands, changedBlocks } fr
 import { pmSearchPlugin, cmSearchExtension } from './search.js';
 import { tableCellSchema, tableHeaderSchema } from '@milkdown/kit/preset/gfm';
 import { syncHeadingIdPlugin } from '@milkdown/kit/preset/commonmark';
+import { imageBlockSchema } from '@milkdown/kit/component/image-block';
 import { textColorPlugins } from './textcolor.js';
 import { ICON, fa } from './ui.js';
 import { GOOGLE_ICON, TRANSLATE_ICON } from './translate.js';
@@ -365,6 +366,47 @@ function slashConfig() {
   };
 }
 
+// ---------- image blocks keep their alt text ----------
+// Milkdown reads an image block's alt text as its size ratio and writes the ratio back as the alt text:
+// `![808](a.jpg)` was drawn 808 times taller than the picture (the rest of the file vanished under it) and
+// `![chart](a.png)` was saved as `![1.00](a.png)`. Here the alt text is kept as alt text; only a value that
+// looks like a ratio Fedo itself saved (e.g. 0.75) is read as one.
+const SAVED_RATIO = /^\d{1,2}\.\d{2}$/;
+function keepImageAlt(ctx) {
+  ctx.update(imageBlockSchema.key, (prev) => (c) => {
+    const base = prev(c);
+    return {
+      ...base,
+      attrs: { ...base.attrs, alt: { default: '', validate: 'string' } },
+      parseDOM: [{
+        ...base.parseDOM[0],
+        getAttrs: (dom) => ({ ...base.parseDOM[0].getAttrs(dom), alt: dom.getAttribute('alt') || '' }),
+      }],
+      parseMarkdown: {
+        match: base.parseMarkdown.match,
+        runner: (state, node, type) => {
+          const alt = String(node.alt || '').trim();
+          const r = Number(alt);
+          const isRatio = SAVED_RATIO.test(alt) && r >= 0.1 && r <= 10;
+          state.addNode(type, { src: node.url, caption: node.title || '', ratio: isRatio ? r : 1, alt: isRatio ? '' : alt });
+        },
+      },
+      toMarkdown: {
+        match: base.toMarkdown.match,
+        runner: (state, node) => {
+          const { src, caption, alt } = node.attrs;
+          const r = Number.parseFloat(node.attrs.ratio);
+          // a resized picture without alt text keeps its size in Milkdown's format; alt text always wins
+          const text = alt || (Number.isFinite(r) && Math.abs(r - 1) >= 0.005 ? r.toFixed(2) : '');
+          state.openNode('paragraph');
+          state.addNode('image', undefined, undefined, { title: caption, url: src, alt: text });
+          state.closeNode();
+        },
+      },
+    };
+  });
+}
+
 /**
  * Create one editor for one tab.
  * hooks: { onChange(md), onSelection(), resolveImage(url), uploadImage(file) }
@@ -469,6 +511,7 @@ export async function createEditor(root, markdownText, hooks) {
   crepe.editor.use(wordUndo).use(dirPlugin).use(focusPlugin).use(autoPair).use(pairBackspace).use(pasteBehaviour).use(ltrIslands).use(pmSearchPlugin).use(noPointerScroll)
     .use(naturalAlign(tableCellSchema)).use(naturalAlign(tableHeaderSchema)).use(textColorPlugins);
   for (const p of hooks.plugins || []) crepe.editor.use(p);
+  crepe.editor.config(keepImageAlt);
   // Milkdown stores an id on every heading with one edit per heading, which freezes big files on open;
   // Fedo does not use the stored ids (headings still get one when drawn, from their text)
   await crepe.editor.remove(syncHeadingIdPlugin);
