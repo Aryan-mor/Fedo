@@ -559,7 +559,33 @@ ipcMain.handle('file:rename', async (_e, from, to) => {
   } catch (err) { return { ok: false, error: err.message }; }
 });
 ipcMain.handle('file:stat', async (_e, p) => {
-  try { const st = await fsp.stat(p); return { mtime: st.mtimeMs, exists: true }; } catch { return { exists: false }; }
+  try { const st = await fsp.stat(p); return { mtime: st.mtimeMs, size: st.size, exists: true }; } catch { return { exists: false }; }
+});
+// a zip to send a document together with its pictures: entries are { name, text } or { name, path [, remove] }
+ipcMain.handle('file:make-zip', async (_e, out, entries) => {
+  const { zipSync, strToU8 } = require('fflate');
+  const files = {};
+  const done = [];
+  try {
+    for (const en of entries || []) {
+      const name = String(en.name || '').replace(/\\/g, '/').replace(/^\/+/, '');
+      if (!name || name.includes('..')) continue;
+      if (typeof en.text === 'string') files[name] = [strToU8(en.text), { level: 6 }];
+      else if (en.path) {
+        try {
+          files[name] = [new Uint8Array(await fsp.readFile(en.path)), { level: 0 }]; // pictures are compressed already
+          if (en.remove) done.push(en.path);
+        } catch { /* a picture that vanished: the zip is made without it */ }
+      }
+    }
+    const buf = zipSync(files);
+    await fsp.writeFile(out, buf);
+    return { ok: true, size: buf.length };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  } finally {
+    for (const p of done) fsp.unlink(p).catch(() => {});
+  }
 });
 ipcMain.handle('shell:open-url', (_e, url) => { if (/^(https?:|mailto:)/i.test(url)) shell.openExternal(url); });
 // drafts of untitled documents, so nothing is lost if the app closes unexpectedly

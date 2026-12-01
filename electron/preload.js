@@ -43,6 +43,7 @@ contextBridge.exposeInMainWorld('api', {
   readFile: inv('file:read'),
   writeFile: inv('file:write'),
   stat: inv('file:stat'),
+  makeZip: inv('file:make-zip'),
   reveal: inv('file:reveal'),
   copyFile: inv('file:copy-to-clipboard'),
   translate: inv('translate:text'),

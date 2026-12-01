@@ -4,6 +4,10 @@ import '@fontsource/vazirmatn/600.css';
 import '@fontsource/vazirmatn/700.css';
 import '@fontsource/noto-naskh-arabic/400.css';
 import '@fontsource/noto-naskh-arabic/700.css';
+import '@fontsource/inter/400.css';
+import '@fontsource/inter/500.css';
+import '@fontsource/inter/600.css';
+import '@fontsource/inter/700.css';
 import '@milkdown/crepe/theme/common/style.css';
 import './themes.css';
 import './style.css';
@@ -11,6 +15,10 @@ import './chrome.css';
 
 import vazAr400 from '@fontsource/vazirmatn/files/vazirmatn-arabic-400-normal.woff2?url';
 import vazAr700 from '@fontsource/vazirmatn/files/vazirmatn-arabic-700-normal.woff2?url';
+import vazAr500 from '@fontsource/vazirmatn/files/vazirmatn-arabic-500-normal.woff2?url';
+import vazAr600 from '@fontsource/vazirmatn/files/vazirmatn-arabic-600-normal.woff2?url';
+import naskhAr400 from '@fontsource/noto-naskh-arabic/files/noto-naskh-arabic-arabic-400-normal.woff2?url';
+import naskhAr700 from '@fontsource/noto-naskh-arabic/files/noto-naskh-arabic-arabic-700-normal.woff2?url';
 import vazLa400 from '@fontsource/vazirmatn/files/vazirmatn-latin-400-normal.woff2?url';
 import vazLa500 from '@fontsource/vazirmatn/files/vazirmatn-latin-500-normal.woff2?url';
 import vazLa600 from '@fontsource/vazirmatn/files/vazirmatn-latin-600-normal.woff2?url';
@@ -24,6 +32,21 @@ for (const [url, weight] of [[vazAr400, '400'], [vazAr700, '700']]) {
   document.fonts.add(f);
   f.load().catch(() => {});
 }
+
+// Separate Persian and English fonts: the document font stack is «Persian font limited to Persian letters»,
+// then the English font, then the Persian font in full. "NvFa-<family>" is that Persian-letters-only copy;
+// the bundled fonts get theirs here, Windows fonts get one on demand (window.__nvFaAlias in app.js).
+window.__nvFaFaces = new Set();
+const faAlias = (family, list) => {
+  for (const [url, weight] of list) {
+    const f = new FontFace('NvFa-' + family, `url(${url})`, { weight, unicodeRange: AR_RANGE });
+    document.fonts.add(f);
+    f.load().catch(() => {});
+  }
+  window.__nvFaFaces.add(family);
+};
+faAlias('Vazirmatn', [[vazAr400, '400'], [vazAr500, '500'], [vazAr600, '600'], [vazAr700, '700']]);
+faAlias('Noto Naskh Arabic', [[naskhAr400, '400'], [naskhAr700, '700']]);
 
 // English interface: many Persian fonts (Dana, IRANYekan and other "FaNum" fonts) draw 0-9 as Persian digits.
 // "NvLatinDigits" covers only 0-9 and goes first in the UI font stack in English, so numbers stay Latin.
@@ -45,6 +68,7 @@ for (const [path, url] of Object.entries(localFonts)) {
   document.fonts.add(f);
   f.load().catch(() => {});
   window.__nvFonts.push(family);
+  faAlias(family, [[url, '100 900']]);
 }
 
 async function boot() {

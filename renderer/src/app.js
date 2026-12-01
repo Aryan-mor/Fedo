@@ -94,6 +94,23 @@ function loadSystemFonts() {
 }
 const fontName = (id) => (FONTS.find((f) => f.id === id) || { name: id }).name;
 const fontStack = (id, fallback) => `'${id.replace(/'/g, '')}', ${fallback}`;
+const DEFAULT_EN_FONT = 'Inter';
+/** a copy of a Persian font limited to Persian letters ("NvFa-…"), so an English font with its own Persian
+ *  letters (Segoe UI, Arial…) never draws the Persian text; bundled fonts have one already (main.js) */
+function faOnly(family) {
+  const faces = window.__nvFaFaces || new Set();
+  if (!faces.has(family)) {
+    try {
+      const f = new FontFace('NvFa-' + family, `local('${family.replace(/'/g, '')}')`, { unicodeRange: 'U+0600-06FF, U+0750-077F, U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFF, U+200C-200F' });
+      document.fonts.add(f);
+      f.load().catch(() => {});
+    } catch {}
+    faces.add(family);
+    window.__nvFaFaces = faces;
+  }
+  return 'NvFa-' + family;
+}
+
 
 // Fedo's own values for the document look; the user can keep their own defaults on top (settings.userDefaults)
 const FEDO_DOC = { fontSize: 17, lineHeight: 1.95, pageWidth: 860 };
@@ -103,7 +120,7 @@ const DEFAULTS = {
   textFont: '', headFont: '', uiFont: '', zoom: 1, positions: {},
   theme: 'light', uiLang: 'fa', baseDir: 'rtl', dirMode: 'auto', fontSize: 17, pageWidth: 860, lineHeight: 1.95,
   autosave: false, snapshotMinutes: 5, restoreSession: true, recent: [],
-  sidebar: true, sideView: 'files', folder: null, spellcheck: false, locked: [], logo: '08', verticalTabs: false,
+  sidebar: true, sideView: 'files', sideOutline: true, sideFiles: true, sideSplit: 0.42, folder: null, spellcheck: false, locked: [], logo: '08', verticalTabs: false,
   autoPair: true, pasteLink: true, plainAfterPaste: true, defaultExt: 'md',
   userDefaults: null,
   extColor: true, lastColor: { color: '#D93A3A', bg: null }, extImage: true,
@@ -150,12 +167,21 @@ function buildLayout() {
       el('button', { class: 'icon-btn', id: 'btn-find', title: tr('toolbar.find'), html: ICON.search, onclick: () => ($('#findbar').hidden ? openFind(false) : closeFind()) }),
       el('button', { class: 'icon-btn', id: 'btn-copyall', title: tr('toolbar.copyAll'), html: ICON.copy, onclick: () => copyWholeDoc() })));
 
+  // the sidebar has two parts, each shown or hidden on its own: the outline on top, files and recent below
+  const sideHead = (label, hideLabel, key) => el('div', { class: 'side-hd' }, el('span', {}, label),
+    el('button', { class: 'icon-btn side-hide', title: hideLabel, 'aria-label': hideLabel, html: ICON.eyeOff, onclick: () => setSidePart(key, false) }));
   const sidebar = el('div', { id: 'sidebar' },
-    el('div', { class: 'side-tabs' },
-      el('button', { 'data-v': 'files', onclick: () => setSideView('files') }, tr('sidebar.files')),
-      el('button', { 'data-v': 'outline', onclick: () => setSideView('outline') }, tr('sidebar.outline')),
-      el('button', { 'data-v': 'recent', onclick: () => setSideView('recent') }, tr('sidebar.recent'))),
-    el('div', { class: 'side-body', id: 'side-body' }));
+    el('section', { class: 'side-part', id: 'side-outline', 'aria-label': tr('sidebar.outline') },
+      sideHead(tr('sidebar.outline'), tr('sidebar.hideOutline'), 'sideOutline'),
+      el('div', { class: 'side-body', id: 'outline-body' })),
+    el('div', { id: 'side-split', role: 'separator', 'aria-orientation': 'horizontal', 'aria-label': tr('sidebar.splitLabel'), tabindex: '0' }, el('i')),
+    el('section', { class: 'side-part', id: 'side-files', 'aria-label': tr('sidebar.filesRecent') },
+      sideHead(tr('sidebar.filesRecent'), tr('sidebar.hideFiles'), 'sideFiles'),
+      el('div', { class: 'side-tabs' },
+        el('button', { 'data-v': 'files', onclick: () => setSideView('files') }, tr('sidebar.files')),
+        el('button', { 'data-v': 'recent', onclick: () => setSideView('recent') }, tr('sidebar.recent'))),
+      el('div', { class: 'side-body', id: 'side-body' })));
+  setupSideSplit(sidebar);
 
   const findbar = el('div', { id: 'findbar', hidden: true, dir: langDir(), role: 'search' },
     el('div', { class: 'r' },
@@ -1868,7 +1894,67 @@ const SAVE_FORMATS = [
   { ext: 'txt', get label() { return tr('save.format.txt'); }, sub: '.txt', tag: 'TXT', color: '#6E6E78' },
   { ext: 'html', get label() { return tr('save.format.html'); }, sub: '.html', tag: 'HTML', color: '#D9730D' },
   { ext: 'pdf', label: 'PDF', sub: '.pdf', tag: 'PDF', color: '#D93A3A' },
+  // only offered when the document has pictures on this computer: the document and its pictures, to send
+  { ext: 'zip', get label() { return tr('save.format.zip'); }, sub: '.zip', tag: 'ZIP', color: '#7A4DD8', needsImages: true },
 ];
+/** pictures of the document that live on this computer: { raw (as written in the text), abs (its file, or null) } */
+function docImages(t, md = t.md) {
+  const out = [];
+  const seen = new Set();
+  const add = (raw) => {
+    if (!raw || seen.has(raw)) return;
+    seen.add(raw);
+    let src = raw.replace(/^<|>$/g, '');
+    if (/^(https?:|data:|blob:|mailto:)/i.test(src)) return;
+    let abs = null;
+    try {
+      if (/^file:/i.test(src)) abs = decodeURI(src.replace(/^file:\/*/i, '')).replace(/^([a-zA-Z]:)/, '$1');
+      else if (/^[a-zA-Z]:[\\/]/.test(src) || src.startsWith('/')) abs = decodeURI(src);
+      else if (t.path) abs = dirname(t.path) + '/' + decodeURI(src);
+    } catch { abs = null; }
+    if (abs && !/^[a-zA-Z]:/.test(abs) && !abs.startsWith('/')) abs = '/' + abs;
+    out.push({ raw, abs });
+  };
+  for (const m of md.matchAll(/!\[[^\]]*\]\(\s*(<[^>]+>|[^)\s]+)(?:\s+["'][^"']*["'])?\s*\)/g)) add(m[1]);
+  for (const m of md.matchAll(/<img\b[^>]*?\bsrc=["']([^"']+)["']/gi)) add(m[1]);
+  return out;
+}
+/** the document with its pictures copied into images/ and the text pointing there; withPdf adds a PDF copy */
+async function makeZip(t, zipPath, withPdf) {
+  const name = basename(zipPath).replace(/\.zip$/i, '');
+  let md = t.mode === 'source' && t.cm ? t.cm.state.doc.toString() : t.md;
+  const entries = [];
+  const taken = new Set();
+  const byFile = new Map();
+  for (const im of docImages(t, md)) {
+    if (!im.abs) continue;
+    let rel = byFile.get(im.abs.toLowerCase());
+    if (!rel) {
+      if (!(await api.stat(im.abs)).exists) continue;
+      const clean = basename(im.abs).replace(/[\s#%?]+/g, '-');
+      const dot = clean.lastIndexOf('.');
+      const stem = dot > 0 ? clean.slice(0, dot) : clean, ext = dot > 0 ? clean.slice(dot) : '';
+      let n = 1, file = clean;
+      while (taken.has(file.toLowerCase())) file = `${stem}-${++n}${ext}`;
+      taken.add(file.toLowerCase());
+      rel = 'images/' + file;
+      byFile.set(im.abs.toLowerCase(), rel);
+      entries.push({ name: rel, path: im.abs });
+    }
+    md = md.split('(' + im.raw).join('(' + rel).split('src="' + im.raw + '"').join('src="' + rel + '"').split("src='" + im.raw + "'").join("src='" + rel + "'");
+  }
+  entries.unshift({ name: name + '.md', text: md });
+  if (withPdf) {
+    const tmp = zipPath + '.fedo-tmp.pdf';
+    try {
+      await exportDocument({ kind: 'pdf', layout: settings.pdfLayout || 'continuous', html: getEditorHTML(t.crepe), title: name, baseDir: tabDir(t), align: tabAlign(t), docPath: t.path, directPath: tmp });
+      entries.push({ name: name + '.pdf', path: tmp, remove: true });
+    } catch { /* the zip still goes out without the PDF */ }
+  }
+  const r = await api.makeZip(zipPath, entries);
+  if (!r || !r.ok) throw new Error((r && r.error) || 'zip');
+  return zipPath;
+}
 /** a small white file sheet outlined in the format's colour, with the format written on it */
 const fileGlyph = (f) => el('span', { class: 'fg', 'aria-hidden': 'true' },
   el('span', { html: `<svg class="ft" viewBox="0 0 30 36"><path d="M4 1.5h14.5l9 9V31a3.5 3.5 0 0 1-3.5 3.5H4A3.5 3.5 0 0 1 .5 31V5A3.5 3.5 0 0 1 4 1.5z" fill="#fff" stroke="${f.color}" stroke-width="1.3"/><path d="M18.5 1.5V7a3.5 3.5 0 0 0 3.5 3.5h5.5" fill="none" stroke="${f.color}" stroke-width="1.3"/></svg>` }),
@@ -1984,8 +2070,10 @@ function saveModal(t, as) {
     const folderRow = el('div', {}, el('div', { class: 'sv-folder', dir: 'ltr' }, el('span', { class: 'ic', html: ICON.folder }), folderTxt,
       el('button', { class: 'hb', onclick: async () => { const d = await api.openFolderDialog(); if (d) setFolder(d); } }, tr('save.changeFolder'))), quickRow);
 
-    const fmts = el('div', { class: 'sv-formats', role: 'group', 'aria-label': tr('save.formatsLabel') });
-    for (const f of SAVE_FORMATS) {
+    const imgs = docImages(t);
+    const formats = SAVE_FORMATS.filter((f) => !f.needsImages || imgs.length);
+    const fmts = el('div', { class: 'sv-formats', role: 'group', 'aria-label': tr('save.formatsLabel'), style: `--n:${formats.length}` });
+    for (const f of formats) {
       fmts.append(el('button', { class: 'sv-fmt', role: 'checkbox', 'data-ext': f.ext, onclick: () => {
         if (picked.has(f.ext)) { if (picked.size > 1) picked.delete(f.ext); else { toast(tr('save.minOneFormat'), 'info'); return; } } else picked.add(f.ext);
         paint();
@@ -1997,6 +2085,30 @@ function saveModal(t, as) {
       pdfSeg.append(el('button', { 'data-v': v, title: tip, onclick: () => { layout.v = v; paint(); } }, l));
     }
     const pdfRow = el('div', { class: 'sv-pdf' }, el('span', {}, tr('save.pdfLayout')), pdfSeg);
+    // what goes into the zip: the text, images/ (count and size), an optional PDF; pictures not found are named
+    const zip = { pdf: !!settings.zipPdf };
+    const zipCk = el('button', { class: 'sv-ck' + (zip.pdf ? ' on' : ''), role: 'checkbox', 'aria-checked': String(zip.pdf), html: ICON.check,
+      onclick: () => { zip.pdf = !zip.pdf; zipCk.classList.toggle('on', zip.pdf); zipCk.setAttribute('aria-checked', String(zip.pdf)); } });
+    const zipMd = el('span', { dir: 'ltr' });
+    const zipImgs = el('small', {});
+    const zipWarn = el('div', { class: 'sv-warn', role: 'status', hidden: true });
+    const zipBox = el('div', { class: 'sv-zip', hidden: true },
+      el('div', { class: 'sv-zip-h' }, tr('save.zip.inside')),
+      el('div', { class: 'sv-zip-f' }, el('span', { class: 'ic', html: ICON.page }), zipMd),
+      el('div', { class: 'sv-zip-f' }, el('span', { class: 'ic', html: ICON.folder }), el('span', { dir: 'ltr' }, 'images/\u200E'), zipImgs),
+      el('label', { class: 'sv-zip-pdf', onclick: (e) => { if (!zipCk.contains(e.target)) zipCk.click(); } }, zipCk, el('span', {}, tr('save.zip.pdf'), el('span', { class: 'mut' }, ' · ' + tr('save.zip.pdfHint')))),
+      zipWarn);
+    if (imgs.length) {
+      Promise.all(imgs.map(async (im) => ({ ...im, st: im.abs ? await api.stat(im.abs).catch(() => ({ exists: false })) : { exists: false } }))).then((list) => {
+        const found = new Map();
+        for (const x of list) if (x.st.exists) found.set(x.abs.toLowerCase(), x.st.size || 0);
+        const size = [...found.values()].reduce((a, b) => a + b, 0);
+        zipImgs.textContent = tr('save.zip.images', { n: fa(found.size), size: size < 1048576 ? tr('save.zip.kb', { n: fa(Math.max(1, Math.round(size / 1024))) }) : tr('save.zip.mb', { n: mb(size) }) });
+        const missing = list.filter((x) => !x.st.exists).map((x) => basename(decodeURI(x.raw.replace(/^<|>$/g, ''))));
+        zipWarn.hidden = !missing.length;
+        zipWarn.replaceChildren(el('span', { class: 'ic', html: ICON.warn }), el('span', {}, tr('save.zip.missing', { n: fa(missing.length), names: missing.slice(0, 3).join(tr('common.listSep')) })));
+      });
+    }
     const outs = el('div', { class: 'sv-outs' });
     const summary = el('span', { class: 'sv-summary' });
     const okBtn = el('button', { class: 'btn primary' }, tr('common.save'));
@@ -2008,12 +2120,14 @@ function saveModal(t, as) {
       stampBtn.classList.toggle('on', stamp); stampBtn.setAttribute('aria-pressed', String(stamp));
       fmts.querySelectorAll('.sv-fmt').forEach((b) => { const on = picked.has(b.dataset.ext); b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); });
       pdfRow.hidden = !picked.has('pdf');
+      zipBox.hidden = !picked.has('zip');
+      zipMd.textContent = (fullName() || tr('save.fileNamePlaceholder')) + '.md';
       pdfSeg.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === layout.v));
       const name = fullName() || tr('save.fileNamePlaceholder');
       outs.replaceChildren(...order().map((x) => el('span', { class: 'sv-out', dir: 'ltr' }, el('b', {}, name), '.' + x)));
       const n = picked.size;
       const docKind = order().find((x) => SAVE_KINDS.has(x));
-      okBtn.textContent = n > 1 ? tr('save.saveNFiles', { n: fa(n) }) : docKind ? tr('common.save') : tr('save.exportBtn');
+      okBtn.textContent = n > 1 ? tr('save.saveNFiles', { n: fa(n) }) : docKind ? tr('common.save') : picked.has('zip') ? tr('save.zip.make') : tr('save.exportBtn');
       summary.textContent = !docKind ? tr('save.exportOnlySummary')
         : n > 1 ? tr('save.withMoreSummary', { fmt: docKind === 'md' ? 'Markdown' : tr('save.format.txt'), n: fa(n - 1) }) : '';
       summary.title = summary.textContent;
@@ -2028,10 +2142,11 @@ function saveModal(t, as) {
       const list = order();
       const docKind = list.find((x) => SAVE_KINDS.has(x)) || null;
       if (picked.has('pdf')) updateSettings({ pdfLayout: layout.v });
+      if (picked.has('zip') && !!settings.zipPdf !== zip.pdf) updateSettings({ zipPdf: zip.pdf });
       done({
         path: docKind ? at(docKind) : null, ext: docKind, folder,
         copies: list.filter((x) => SAVE_KINDS.has(x) && x !== docKind).map(at),
-        exports: list.filter((x) => !SAVE_KINDS.has(x)).map((kind) => ({ kind, path: at(kind) })),
+        exports: list.filter((x) => !SAVE_KINDS.has(x)).map((kind) => ({ kind, path: at(kind), pdf: kind === 'zip' ? zip.pdf : undefined })),
       });
     };
     okBtn.addEventListener('click', submit);
@@ -2047,7 +2162,7 @@ function saveModal(t, as) {
         el('h3', {}, as ? tr('menu.file.saveAs') : tr('save.docTitle')),
         el('div', { class: 'sv-block' }, lbl(tr('save.fileName')), nameBox, chips),
         el('div', { class: 'sv-block' }, lbl(tr('save.folder'), el('button', { class: 'sv-link', title: tr('save.nativeDialogTip'), onclick: () => done({ native: true }) }, tr('save.nativeDialog'))), folderRow),
-        el('div', { class: 'sv-block' }, lbl(tr('save.format'), el('span', { class: 'sv-hint' }, tr('save.multiFormatHint'))), fmts, pdfRow, outs)),
+        el('div', { class: 'sv-block' }, lbl(tr('save.format'), el('span', { class: 'sv-hint' }, imgs.length ? tr('save.zip.hint', { n: fa(imgs.length) }) : tr('save.multiFormatHint'))), fmts, pdfRow, zipBox, outs)),
       el('div', { class: 'row' }, summary, el('button', { class: 'btn', onclick: () => done(null) }, tr('common.cancel')), okBtn));
     const ov = el('div', { class: 'overlay' }, box);
     ov.addEventListener('mousedown', (e) => { if (e.target === ov) done(null); });
@@ -2085,8 +2200,9 @@ async function exportTo(t, list) {
   if (!list.length) return [];
   if (t.mode === 'source') setMode(t, 'wysiwyg');
   const made = [];
-  for (const { kind, path: p } of list) {
+  for (const { kind, path: p, pdf } of list) {
     try {
+      if (kind === 'zip') { made.push(await makeZip(t, p, pdf)); continue; }
       const out = await exportDocument({ kind, layout: settings.pdfLayout || 'continuous', html: getEditorHTML(t.crepe), title: basename(p).replace(/\.[^.]+$/, ''), baseDir: tabDir(t), align: tabAlign(t), docPath: p, directPath: p });
       if (out) made.push(out);
     } catch (e) { toast(tr('toast.exportKindFailed', { kind: kind.toUpperCase(), err: e.message || e }), 6000, null, 'err'); }
@@ -2230,10 +2346,10 @@ async function onExternalChange(p) {
 function addRecent(p) {
   settings.recent = [{ path: p, time: Date.now() }, ...settings.recent.filter((x) => !samePath(x.path, p))].slice(0, RECENT_MAX);
   persistSettings();
-  if (settings.sideView === 'recent') renderRecent();
+  if (filesShown() && settings.sideView === 'recent') renderRecent();
 }
 async function renderRecent() {
-  if (settings.sideView !== 'recent' || !settings.sidebar) return;
+  if (settings.sideView !== 'recent' || !filesShown()) return;
   const body = $('#side-body');
   const list = settings.recent;
   const items = await Promise.all(list.map(async (r) => ({ ...r, exists: (await api.stat(r.path)).exists })));
@@ -2344,18 +2460,60 @@ document.addEventListener('mousedown', (e) => {
   const sb = $('#statusbar');
   if (sb && sb.classList.contains('open') && !e.target.closest('#st-extra, #st-more, .menu, .popover, .size-panel, .zoom-panel')) sb.classList.remove('open');
 });
-function setSideView(v) { updateSettings({ sideView: v }); }
+function setSideView(v) { updateSettings({ sideView: v === 'recent' ? 'recent' : 'files' }); }
+const outlineShown = () => settings.sidebar && !sidebarAutoHidden && settings.sideOutline !== false;
+const filesShown = () => settings.sidebar && !sidebarAutoHidden && settings.sideFiles !== false;
+/** show or hide one part of the sidebar; with both parts hidden the sidebar closes (and opens again with both) */
+function setSidePart(key, on) {
+  const other = key === 'sideOutline' ? 'sideFiles' : 'sideOutline';
+  if (on) {
+    // from a closed sidebar only the part asked for opens
+    updateSettings(settings.sidebar && !sidebarAutoHidden ? { [key]: true } : { sidebar: true, [key]: true, [other]: false });
+    sidebarAutoHidden = false; applySidebar(); return;
+  }
+  if (!settings.sidebar || settings[other] === false) updateSettings({ sidebar: false, sideOutline: true, sideFiles: true });
+  else updateSettings({ [key]: false });
+}
+/** the line between the two parts: drag (or arrow keys) to share the height */
+function setupSideSplit(sidebar) {
+  const bar = sidebar.querySelector('#side-split');
+  const set = (f, save) => {
+    const v = Math.min(0.85, Math.max(0.15, f));
+    sidebar.style.setProperty('--side-split', v);
+    if (save) updateSettings({ sideSplit: Math.round(v * 100) / 100 });
+  };
+  bar.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    bar.setPointerCapture(e.pointerId);
+    const r = sidebar.getBoundingClientRect();
+    const move = (ev) => set((ev.clientY - r.top) / r.height, false);
+    const up = (ev) => { bar.removeEventListener('pointermove', move); bar.removeEventListener('pointerup', up); set((ev.clientY - r.top) / r.height, true); };
+    bar.addEventListener('pointermove', move);
+    bar.addEventListener('pointerup', up);
+  });
+  bar.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+    e.preventDefault();
+    set((settings.sideSplit || 0.42) + (e.key === 'ArrowDown' ? 0.05 : -0.05), true);
+  });
+}
 const vertTabsOn = () => !!settings.verticalTabs && innerWidth >= VTABS_MIN_W;
 function applySidebar() {
   const vert = vertTabsOn();
   if (document.body.classList.contains('vertical-tabs') !== vert) { document.body.classList.toggle('vertical-tabs', vert); renderTabs(); }
-  const sideOn = settings.sidebar && !sidebarAutoHidden;
-  $('#sidebar').hidden = !sideOn;
+  if (settings.sideView === 'outline') settings.sideView = 'files'; // the outline is its own part now
+  const showO = outlineShown(), showF = filesShown();
+  const sb = $('#sidebar');
+  sb.hidden = !(showO || showF);
+  $('#side-outline').hidden = !showO;
+  $('#side-files').hidden = !showF;
+  $('#side-split').hidden = !(showO && showF);
+  sb.classList.toggle('both', showO && showF);
+  sb.style.setProperty('--side-split', settings.sideSplit || 0.42);
   requestAnimationFrame(() => { applySplit(); checkNarrow(); });
   document.querySelectorAll('.side-tabs button').forEach((b) => b.classList.toggle('on', b.dataset.v === settings.sideView));
-  if (settings.sideView === 'files') renderTree();
-  else if (settings.sideView === 'recent') renderRecent();
-  else renderOutline();
+  if (showF) { if (settings.sideView === 'recent') renderRecent(); else renderTree(); }
+  if (showO) renderOutline();
 }
 
 let treeCache = null;
@@ -2363,10 +2521,10 @@ async function openFolder(dir) {
   if (!dir) dir = await api.openFolderDialog();
   if (!dir) return;
   treeCache = null;
-  updateSettings({ folder: dir, sidebar: true, sideView: 'files' });
+  updateSettings({ folder: dir, sidebar: true, sideFiles: true, sideView: 'files' });
 }
 async function renderTree(force = false) {
-  if (settings.sideView !== 'files' || !settings.sidebar) return;
+  if (settings.sideView === 'recent' || !filesShown()) return;
   const body = $('#side-body');
   if (!settings.folder) {
     body.innerHTML = '';
@@ -2403,8 +2561,8 @@ function highlightTreeCurrent() {
 let outlineT = null;
 function scheduleOutline() { clearTimeout(outlineT); outlineT = setTimeout(renderOutline, 350); }
 function renderOutline() {
-  if (settings.sideView !== 'outline' || !settings.sidebar) return;
-  const body = $('#side-body');
+  if (!outlineShown()) return;
+  const body = $('#outline-body');
   const t = active();
   body.innerHTML = '';
   if (!t) return;
@@ -2488,14 +2646,20 @@ function applyTheme() {
   root.setProperty('--line-height', settings.lineHeight);
   root.setProperty('--zoom', settings.zoom || 1);
   const SANS = "'Vazirmatn', 'Segoe UI', system-ui, sans-serif";
-  for (const [key, v] of [['textFont', '--font-text'], ['headFont', '--font-head'], ['uiFont', '--font-ui']]) {
-    if (settings[key]) root.setProperty(v, fontStack(settings[key], SANS));
-    else root.removeProperty(v);
-  }
-  // English interface: a chosen Persian font may draw 0-9 as Persian digits; keep them Latin (see main.js)
-  if (settings.uiFont && getLang() === 'en') root.setProperty('--font-ui', "'NvLatinDigits', " + fontStack(settings.uiFont, SANS));
-  // headings follow the text font unless they were given their own
-  if (settings.textFont && !settings.headFont) root.setProperty('--font-head', fontStack(settings.textFont, SANS));
+  // the document: Persian letters in the Persian font, everything else (Latin, digits) in the English font
+  for (const v of ['--font-text', '--font-head', '--font-ui']) root.removeProperty(v);
+  const cs = getComputedStyle(document.documentElement);
+  const firstFamily = (stack) => (String(stack).split(',')[0] || '').replace(/["']/g, '').trim();
+  const themeText = firstFamily(cs.getPropertyValue('--font-text')) || 'Vazirmatn';
+  const themeHead = firstFamily(cs.getPropertyValue('--font-head')) || themeText;
+  const en = settings.textFontEn || DEFAULT_EN_FONT;
+  const q = (f) => `'${String(f).replace(/'/g, '')}'`;
+  const docStack = (faFont) => `${q(faOnly(faFont))}, ${q(en)}, ${q(faFont)}, 'Segoe UI', system-ui, sans-serif`;
+  root.setProperty('--font-text', docStack(settings.textFont || themeText));
+  root.setProperty('--font-head', docStack(settings.headFont || settings.textFont || themeHead));
+  // the interface: the chosen font, else by the interface language (Inter in English, Vazirmatn in Persian)
+  if (settings.uiFont) root.setProperty('--font-ui', (getLang() === 'en' ? "'NvLatinDigits', " : '') + fontStack(settings.uiFont, SANS));
+  else if (getLang() === 'en') root.setProperty('--font-ui', "'Inter', 'Vazirmatn', 'Segoe UI', system-ui, sans-serif");
   if (THEMES.find((x) => x.id === id) && id === 'sepia') root.setProperty('--text-size', settings.fontSize + 2 + 'px');
   syncTitleBar();
 }
@@ -2702,36 +2866,50 @@ const EXTENSIONS = [
   { key: 'extImage', get name() { return tr('ext.image.name'); }, builtin: true, icon: ICON.image, color: '#0E7AE6',
     get hint() { return tr('ext.image.hint'); } },
   { key: 'extTranslate', get name() { return tr('ext.translate.name'); }, builtin: true, icon: TRANSLATE_SQ, color: '#2F7BF6',
-    get hint() { return tr('ext.translate.hint'); }, details: () => translatorDetails() },
+    get hint() { return tr('ext.translate.hint'); }, keyHint: 'Alt+T', details: () => translatorDetails() },
   { key: 'extGoogle', get name() { return tr('ext.google.name'); }, builtin: true, icon: ICON.search, color: '#0E9F8E',
     get hint() { return tr('ext.google.hint'); } },
   { key: 'spellcheck', get name() { return tr('menu.view.spellcheck'); }, get tag() { return tr('ext.englishOnly'); }, icon: ICON.tickSquare, color: '#2FA84F', get hint() { return tr('ext.spellcheck.hint'); } },
 ];
-function extRow(x, sw) {
+// Extensions are cards (two per row): icon, name, a switch and one line on what it does. One with settings has
+// a «تنظیمات» link that opens its settings in a panel sliding over the window's edge, so the list stays short.
+function extCard(x, sw) {
   const on = () => (x.builtin ? settings[x.key] !== false : !!settings[x.key]);
-  const toggleBtn = sw(on, () => updateSettings({ [x.key]: !on() }), x.name);
-  const row = el('div', { class: 'ex', 'data-s': x.name + ' ' + x.hint + ' ' + tr('ext.searchTag') },
-    el('span', { class: 'sq', style: `background:${x.color}`, html: x.icon }),
-    el('span', { class: 'nm' }, el('b', {}, x.name, x.builtin ? el('span', { class: 'pill' }, tr('ext.builtin')) : null, x.tag ? el('span', { class: 'pill' }, x.tag) : null), el('small', {}, x.hint)));
-  if (!x.details) { if (x.keyHint) row.append(kbd(x.keyHint)); row.append(toggleBtn); return row; }
-  if (typeof x.details === 'function') return detailsWrap(x, row, toggleBtn, x.details(sw));
+  const card = el('div', { class: 'ex-card', 'data-s': x.name + ' ' + x.hint + ' ' + tr('ext.searchTag') });
+  const toggleBtn = sw(on, () => { updateSettings({ [x.key]: !on() }); card.classList.toggle('off', !on()); }, x.name);
+  card.classList.toggle('off', !on());
+  const foot = el('div', { class: 'ex-foot' },
+    x.keyHint ? kbd(x.keyHint) : el('span', {}, [x.builtin ? tr('ext.builtin') : null, x.tag || null].filter(Boolean).join(' · ')));
+  if (x.details) foot.append(el('button', { class: 'ex-more', onclick: (e) => openExtSheet(x, sw, e.currentTarget) }, tr('settings.title'), el('span', { class: 'ic', html: ICON.chevron })));
+  card.append(
+    el('div', { class: 'ex-top' }, el('span', { class: 'sq', style: `background:${x.color}`, html: x.icon }), el('b', {}, x.name), toggleBtn),
+    el('p', {}, x.hint), foot);
+  return card;
+}
+function extDetails(x, sw) {
+  if (typeof x.details === 'function') return x.details(sw);
   const sw2 = (list, text) => el('span', { class: 'ex-sw' }, list.map((c) => el('span', { class: 'sw' + (text ? '' : ' bg'), title: c.name, style: text ? `color:${c.c}` : `background:${c.c}` }, text ? tr('color.glyph') : '')));
-  const details = el('div', { class: 'xd', hidden: true },
+  return [
     el('div', { class: 'xd-r' }, el('span', { class: 'xd-l' }, tr('color.text')), sw2(TEXT_COLORS, true)),
     el('div', { class: 'xd-r' }, el('span', { class: 'xd-l' }, tr('ext.color.bgShort')), sw2(BG_COLORS, false)),
-    el('div', { class: 'xd-r' }, el('span', { class: 'xd-l' }, tr('color.last')), kbd('Alt+H'), el('span', { class: 'row-mut' }, tr('ext.color.lastHint'))));
-  const more = el('button', { class: 'xb', 'aria-expanded': 'false', onclick: () => { details.hidden = !details.hidden; more.setAttribute('aria-expanded', String(!details.hidden)); more.classList.toggle('open', !details.hidden); } },
-    tr('settings.title'), el('span', { class: 'ic', html: ICON.chevDown }));
-  row.append(more, toggleBtn);
-  return el('div', { class: 'ex-wrap', 'data-s': x.name + ' ' + x.hint + ' ' + tr('ext.searchTag') }, row, details);
+    el('div', { class: 'xd-r' }, el('span', { class: 'xd-l' }, tr('color.last')), kbd('Alt+H')),
+    el('div', { class: 'xd-r' }, el('span', { class: 'row-mut wrap' }, tr('ext.color.lastHint'))),
+  ];
 }
-
-function detailsWrap(x, row, toggleBtn, inner) {
-  const details = el('div', { class: 'xd', hidden: true }, inner);
-  const more = el('button', { class: 'xb', 'aria-expanded': 'false', onclick: () => { details.hidden = !details.hidden; more.setAttribute('aria-expanded', String(!details.hidden)); more.classList.toggle('open', !details.hidden); } },
-    tr('settings.title'), el('span', { class: 'ic', html: ICON.chevDown }));
-  row.append(more, toggleBtn);
-  return el('div', { class: 'ex-wrap', 'data-s': x.name + ' ' + x.hint + ' ' + tr('ext.searchTag') }, row, details);
+function openExtSheet(x, sw, opener) {
+  const box = opener.closest('.set-modal');
+  if (!box) return;
+  box.querySelector('.ex-sheet-wrap')?.remove();
+  const close = () => { wrap.remove(); document.removeEventListener('keydown', onKey, true); opener.focus(); };
+  const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } };
+  const sheet = el('div', { class: 'ex-sheet', role: 'dialog', 'aria-label': x.name },
+    el('div', { class: 'ex-sheet-hd' }, el('span', { class: 'sq', style: `background:${x.color}`, html: x.icon }), el('b', {}, x.name),
+      el('button', { class: 'icon-btn', title: tr('common.close'), 'aria-label': tr('common.close'), html: ICON.x, onclick: close })),
+    el('div', { class: 'ex-sheet-body' }, extDetails(x, sw)));
+  const wrap = el('div', { class: 'ex-sheet-wrap' }, el('div', { class: 'ex-scrim', onclick: close }), sheet);
+  box.append(wrap);
+  document.addEventListener('keydown', onKey, true);
+  requestAnimationFrame(() => (sheet.querySelector('select, button:not(.icon-btn)') || sheet.querySelector('.icon-btn')).focus());
 }
 function translatorDetails() {
   const isEn = getLang() === 'en';
@@ -2799,8 +2977,8 @@ async function openSettings(section = 'look') {
     return el('div', { class: 'st' }, ...plusValMinus(el('button', { title: tr('common.more'), html: ICON.plus, onclick: go(1) }), val, el('button', { title: tr('common.less'), html: ICON.minus, onclick: go(-1) })));
   };
   const clampSet = (key, stepBy, min, max) => (d) => updateSettings({ [key]: Math.round(Math.min(max, Math.max(min, settings[key] + d * stepBy)) * 100) / 100 });
-  const fontSel = (key, first) => {
-    const own = [first || FONTS[0], ...FONTS.slice(1)];
+  const fontSel = (key, first, list) => {
+    const own = [first || FONTS[0], ...(list || FONTS.slice(1))];
     const sel = el('select', { class: 'set-select', 'aria-label': tr('imgedit.font') },
       el('optgroup', { label: tr('settings.font.appFonts') }, own.map((f) => el('option', { value: f.id, selected: f.id === settings[key] }, f.name))));
     // a Windows font that is already chosen shows right away; the full list follows
@@ -2919,10 +3097,14 @@ async function openSettings(section = 'look') {
     ] },
     { id: 'ai', name: tr('settings.sec.ai'), icon: AI_SPARK, color: 'linear-gradient(135deg, #5B6CF0, #C04BD8 55%, #F0557A)', body: () => fedoraSettings({ row, group, label, sw, seg }) },
     { id: 'font', name: tr('settings.sec.font'), icon: ICON.textSize, color: '#8E5BD9', body: () => (defHints.length = 0, [
+      el('div', { class: 'lbl lbl-act' }, el('span', {}, tr('settings.font.docFonts')), el('span', { class: 'lbl-note' }, tr('settings.font.docFontsHint'))),
       group(
-        row(tr('settings.font.text'), null, fontSel('textFont')),
+        row(tr('settings.font.fa'), tr('settings.font.faHint'), fontSel('textFont')),
+        row(tr('settings.font.en'), tr('settings.font.enHint'), fontSel('textFontEn', { id: '', name: DEFAULT_EN_FONT + ' · ' + tr('common.defaultTag') }, [{ id: 'Vazirmatn', name: 'Vazirmatn' }]))),
+      label(tr('settings.font.headUi')),
+      group(
         row(tr('settings.font.headings'), null, fontSel('headFont', { id: '', name: tr('font.sameAsText') })),
-        row(tr('settings.font.ui'), null, fontSel('uiFont'))),
+        row(tr('settings.font.ui'), null, fontSel('uiFont', { id: '', name: tr('font.byLanguage') }))),
       el('div', { class: 'lbl lbl-act' }, el('span', {}, tr('settings.font.myDefaults')), resetFedo),
       group(
         defRow(tr('settings.font.textSize'), step(() => docDefaults().fontSize, setDef('fontSize', 1, 12, 32), (v) => fa(v)), 'fontSize', (v) => fa(v)),
@@ -2946,7 +3128,7 @@ async function openSettings(section = 'look') {
     ] },
     { id: 'ext', name: tr('settings.sec.ext'), icon: ICON.group, color: '#5B5BD6', body: () => [
       el('div', { class: 'lbl set-free plain' }, tr('settings.ext.note')),
-      el('div', { class: 'grp' }, EXTENSIONS.map((x) => extRow(x, sw))),
+      el('div', { class: 'grp ex-grid' }, EXTENSIONS.map((x) => extCard(x, sw))),
     ] },
     { id: 'icon', name: tr('settings.sec.icon'), icon: ICON.image, color: '#E0457B', body: () => [
       el('div', { class: 'lbl set-free' }, tr('settings.icon.note')), logoGrid,
@@ -3030,7 +3212,7 @@ async function openSettings(section = 'look') {
     ov.remove(); document.removeEventListener('keydown', onEsc, true); settingsOpen = null; updListeners.clear();
     for (const n of built.values()) { n.hidden = false; n.querySelectorAll('[data-sh]').forEach((x) => { x.hidden = false; delete x.dataset.sh; }); }
   };
-  const onEsc = (e) => { if (e.key === 'Escape' && !document.querySelector('.menu, .fd-mpop')) { e.preventDefault(); e.stopPropagation(); close(); } };
+  const onEsc = (e) => { if (e.key === 'Escape' && !document.querySelector('.menu, .fd-mpop, .ex-sheet-wrap')) { e.preventDefault(); e.stopPropagation(); close(); } };
   const box = el('div', { class: 'modal set-modal', dir: langDir(), role: 'dialog', 'aria-label': tr('settings.title') }, nav,
     el('div', { class: 'set-main' }, el('button', { class: 'set-close', title: tr('common.close'), html: ICON.x, onclick: close }), content));
   const ov = el('div', { class: 'overlay' }, box);
@@ -3061,7 +3243,8 @@ function openMainMenu(anchor) {
     { icon: ICON.copy, label: tr('common.saveAll'), key: 'Ctrl+Alt+S', run: saveAll },
     { icon: ICON.window, label: tr('menu.file.newWindow'), key: 'Ctrl+N', run: () => api.newWindow() },
     'sep',
-    { icon: ICON.sidebar, label: tr('sidebar.title'), key: 'Ctrl+Shift+L', switch: () => settings.sidebar && !sidebarAutoHidden, run: toggleSidebar },
+    { icon: ICON.sidebar, label: tr('sidebar.outline'), key: 'Ctrl+Shift+1', switch: outlineShown, run: () => setSidePart('sideOutline', !outlineShown()) },
+    { icon: ICON.folder, label: tr('sidebar.filesRecent'), key: 'Ctrl+Shift+3', switch: filesShown, run: () => setSidePart('sideFiles', !filesShown()) },
     vtabsSwitch(),
     { icon: ICON.code, label: tr('status.sourceCode'), key: 'Ctrl+/', switch: () => !!(active() && active().mode === 'source'), run: toggleSource },
     'sep',
@@ -3073,7 +3256,8 @@ function openMainMenu(anchor) {
       'sep',
       { label: tr('menu.look.moreThemes'), run: () => openThemeGallery() },
       'sep',
-      { label: tr('settings.font.text'), sub: [...fontItems('textFont'), ...fontNow('textFont')] },
+      { label: tr('settings.font.fa'), sub: [...fontItems('textFont'), ...fontNow('textFont')] },
+      { label: tr('settings.font.en'), sub: [{ id: '', name: DEFAULT_EN_FONT }, { id: 'Vazirmatn', name: 'Vazirmatn' }].map((f) => ({ label: f.name, checked: (settings.textFontEn || '') === f.id, style: `font-family: '${f.id || DEFAULT_EN_FONT}'`, run: () => updateSettings({ textFontEn: f.id }) })).concat(fontNow('textFontEn')) },
       { label: tr('settings.font.headings'), sub: [{ label: tr('font.sameAsText'), checked: !settings.headFont, run: () => updateSettings({ headFont: '' }) }, ...fontItems('headFont').slice(1), ...fontNow('headFont')] },
       { label: tr('settings.font.ui'), sub: [...fontItems('uiFont'), ...fontNow('uiFont')] },
       'sep',
@@ -3657,6 +3841,35 @@ function openThemeGallery(onChange) {
   if (cur) cur.scrollIntoView({ block: 'center' });
 }
 
+/** first run: pick the app language (the window itself switches language and side as you pick) */
+function firstRunLanguage(current) {
+  return new Promise((resolve) => {
+    let lang = UI_LANGS[current] ? current : 'en';
+    const s = (k) => UI_LANGS[lang].dict[k];
+    const h = el('h3'), p = el('p'), note = el('div', { class: 'lang-note' }), step = el('span', { class: 'lang-step' });
+    const go = el('button', { class: 'btn primary', onclick: () => done() });
+    const opts = Object.entries(UI_LANGS).sort(([a], [b]) => (a === 'en' ? -1 : b === 'en' ? 1 : 0)).map(([id, info]) =>
+      el('button', { class: 'lang-opt', 'data-id': id, dir: info.dir, role: 'radio', onclick: () => { lang = id; paint(); } }, el('span', { class: 'lang-ck', html: ICON.check }), el('b', {}, info.name)));
+    const box = el('div', { class: 'modal lang-modal', role: 'dialog' },
+      el('div', { class: 'm-body' }, h, p, el('div', { class: 'lang-opts', role: 'radiogroup' }, opts), note),
+      el('div', { class: 'row' }, step, go));
+    const ov = el('div', { class: 'overlay' }, box);
+    function paint() {
+      box.dir = UI_LANGS[lang].dir; box.lang = lang;
+      box.style.fontFamily = lang === 'en' ? "'Inter', 'Vazirmatn', sans-serif" : "'Vazirmatn', sans-serif";
+      box.setAttribute('aria-label', s('firstRun.title'));
+      h.textContent = s('firstRun.title'); p.textContent = s('firstRun.text'); note.textContent = s('firstRun.note');
+      step.textContent = s('firstRun.step'); go.textContent = s('firstRun.continue');
+      for (const o of opts) { const on = o.dataset.id === lang; o.classList.toggle('on', on); o.setAttribute('aria-checked', String(on)); }
+    }
+    const onKey = (e) => { if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(); } };
+    function done() { ov.remove(); document.removeEventListener('keydown', onKey, true); resolve(lang); }
+    paint();
+    document.addEventListener('keydown', onKey, true);
+    document.body.append(ov);
+    go.focus();
+  });
+}
 function openLogoPicker(firstRun = false) {
   const grid = el('div', { class: 'logo-grid' });
   const pick = (id) => {
@@ -3966,8 +4179,8 @@ function onKey(e) {
     case 'KeyH': handled(); if (e.shiftKey) historyPanel.toggle(); else openFind(true); break;
     case 'KeyF': handled(); openFind(false); break;
     case 'KeyL': if (e.shiftKey) { handled(); toggleSidebar(); } break;
-    case 'Digit1': if (e.shiftKey) { handled(); updateSettings({ sidebar: true, sideView: 'outline' }); } break;
-    case 'Digit3': if (e.shiftKey) { handled(); updateSettings({ sidebar: true, sideView: 'files' }); } break;
+    case 'Digit1': if (e.shiftKey) { handled(); setSidePart('sideOutline', true); } break;
+    case 'Digit3': if (e.shiftKey) { handled(); updateSettings({ sideView: 'files' }); setSidePart('sideFiles', true); } break;
     case 'Comma': handled(); openSettings(); break;
     case 'Backslash': handled(); toggleSplit(); break;
     case 'Equal': case 'NumpadAdd': handled(); zoomBy(1); break;
@@ -4137,7 +4350,10 @@ function forgetMissingDraftMeta(drafts) {
 async function persistNow() { clearTimeout(persistT); await api.setSettings(settings); await saveSession(); }
 
 export async function start() {
-  settings = { ...DEFAULTS, ...(await api.getSettings()) };
+  const disk = (await api.getSettings()) || {};
+  settings = { ...DEFAULTS, ...disk };
+  // a brand-new install starts in English; the first-run window lets the person switch to Persian
+  if (!disk.langChosen && !disk.logoChosen && !disk.welcomed) settings.uiLang = 'en';
   // the UI language is fixed for the window's lifetime, so it must be set before anything is drawn
   setLang(settings.uiLang);
   buildLayout();
@@ -4187,6 +4403,16 @@ export async function start() {
   applyCompact();
   booted = true;
   for (const f of earlyOpen.splice(0)) await openPath(f);
+  // first run: the app language first (English unless the person picks Persian), then the app icon
+  if (!settings.langChosen) {
+    if (!settings.welcomed && !settings.logoChosen && winRole === 'main' && !tabs.length) {
+      const lang = await firstRunLanguage(settings.uiLang);
+      settings.langChosen = true;
+      if (lang !== settings.uiLang) { settings.uiLang = lang; await api.setSettings(settings); location.reload(); return; }
+    }
+    settings.langChosen = true;
+    persistSettings();
+  }
   if (!tabs.length) await newTab({ content: settings.welcomed ? '' : tr('welcome.doc') });
   else if (!activeId) activateTab(tabs[0].id);
   if (!settings.welcomed) { settings.welcomed = true; persistSettings(); }
