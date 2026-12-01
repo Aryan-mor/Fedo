@@ -74,6 +74,13 @@ export const ICON = {
 const hIcon = (n) => s(`<path d="M3.5 6v12M11 6v12M3.5 12H11"/><text x="17.8" y="19" text-anchor="middle" font-size="11" font-weight="700" fill="currentColor" stroke="none" font-family="Segoe UI, system-ui, sans-serif">${n}</text>`);
 for (let n = 1; n <= 6; n++) ICON['h' + n] = hIcon(n);
 
+/**
+ * Steppers and the RTL / Auto / LTR switch keep the same sides in both languages: + on the right and − on
+ * the left, RTL on the right and LTR on the left. The DOM order flips with the interface direction.
+ */
+export const plusValMinus = (plus, val, minus) => (langDir() === 'rtl' ? [plus, val, minus] : [minus, val, plus]);
+export const rtlFirst = (list) => (langDir() === 'rtl' ? list : [...list].reverse());
+
 export function el(tag, attrs = {}, ...children) {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
@@ -252,8 +259,8 @@ function buildMenu(items, level, detached = false) {
       const step = (fn) => (e) => { e.stopPropagation(); fn(); val.textContent = it.stepper.value(); };
       mi.classList.add('static');
       mi.append(el('span', { class: 'mstep' },
-        el('button', { title: t('common.more'), html: ICON.plus, onclick: step(it.stepper.up) }), val,
-        el('button', { title: t('common.less'), html: ICON.minus, onclick: step(it.stepper.down) })));
+        ...plusValMinus(el('button', { title: t('common.more'), html: ICON.plus, onclick: step(it.stepper.up) }), val,
+          el('button', { title: t('common.less'), html: ICON.minus, onclick: step(it.stepper.down) }))));
       mi.addEventListener('mouseenter', () => closeSubs(mi));
     } else if (it.switch) {
       const sw = el('span', { class: 'tg' + (it.switch() ? ' on' : ''), role: 'switch', 'aria-checked': String(!!it.switch()) });

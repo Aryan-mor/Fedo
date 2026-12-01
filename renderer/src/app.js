@@ -27,7 +27,7 @@ import { readOnlyComp } from './editor.js';
 import { EditorState as CMState } from '@codemirror/state';
 import { exportDocument } from './export.js';
 import { t as tr, setLang, getLang, langDir, langLocale, UI_LANGS } from './i18n.js';
-import { el, ICON, showMenu, closeMenu, modal, toast, saveToast, kbd, fa, basename, dirname, relTime } from './ui.js';
+import { el, ICON, showMenu, closeMenu, modal, toast, saveToast, kbd, fa, basename, dirname, relTime, plusValMinus, rtlFirst } from './ui.js';
 
 const api = window.api;
 const $ = (s) => document.querySelector(s);
@@ -190,7 +190,7 @@ function buildLayout() {
     el('span', { class: 'chip ok', id: 'st-saved' }),
     el('span', { class: 'grow' }),
     el('div', { class: 'dirseg', id: 'st-dir', role: 'radiogroup', 'aria-label': tr('status.docDirLabel') },
-      DIR_SEG.map(([v, labelKey, tipKey, icon]) => {
+      rtlFirst(DIR_SEG).map(([v, labelKey, tipKey, icon]) => {
         const b = el('button', { class: 'sg', 'data-v': v, role: 'radio', 'aria-checked': 'false', 'aria-label': tr(tipKey), title: tr(tipKey),
           onclick: () => { const t = active(); if (t) setTabDir(t, v); } }, el('span', { class: 'ic', html: icon }), el('span', { class: 'sg-l' }, tr(labelKey)));
         b.addEventListener('mousedown', (e) => e.preventDefault()); // keep the caret in the document
@@ -198,9 +198,9 @@ function buildLayout() {
       })),
     el('button', { class: 'chip', id: 'st-size', title: tr('status.sizeTip'), onclick: (e) => openSizePanel(e.currentTarget) }, el('span', { class: 'ic', html: ICON.textSize }), el('span', {}, tr('status.size'))),
     el('div', { class: 'zoomer', title: tr('status.zoomTip') },
-      el('button', { title: tr('status.zoomIn'), html: ICON.plus, onclick: () => zoomBy(1) }),
-      el('button', { id: 'st-zoom', title: tr('status.zoomOptions'), onclick: (e) => openZoomPanel(e.currentTarget.parentNode) }),
-      el('button', { title: tr('status.zoomOut'), html: ICON.minus, onclick: () => zoomBy(-1) })));
+      ...plusValMinus(el('button', { title: tr('status.zoomIn'), html: ICON.plus, onclick: () => zoomBy(1) }),
+        el('button', { id: 'st-zoom', title: tr('status.zoomOptions'), onclick: (e) => openZoomPanel(e.currentTarget.parentNode) }),
+        el('button', { title: tr('status.zoomOut'), html: ICON.minus, onclick: () => zoomBy(-1) }))));
   const sheet = el('div', { id: 'sheet' }, splitHead('a'), findbar, editors, el('div', { class: 'st-mini', 'data-side': 'a' }), status);
   // split view: the second document sits in its own sheet on the left, with a draggable line between
   const sheet2 = el('div', { id: 'sheet2', hidden: true }, splitHead('b'), el('div', { id: 'editors2' }), splitPicker(), el('div', { class: 'st-mini', 'data-side': 'b' }));
@@ -734,13 +734,6 @@ function multiTabMenu(list, x, y) {
     allGroups.length ? { icon: '', label: tr('tabs.addToGroup'), sub: allGroups.map((g) => ({ label: g.name || tr('group.unnamed'), icon: `<span class="gdot" style="--g:${colorOf(g)}"></span>`, run: each((t) => { t.groupId = g.id; }) })) } : null,
     inGroup ? { icon: '', label: tr('tabs.removeFromGroup'), run: each((t) => { t.groupId = null; }) } : null,
     'sep',
-    { icon: ICON.direction, label: tr('dir.docDir'), sub: [
-      { label: tr('dir.forceRtl'), run: () => list.forEach((t) => setTabDir(t, 'rtl')) },
-      { label: tr('dir.auto'), tag: tr('dir.byText'), run: () => list.forEach((t) => setTabDir(t, 'auto')) },
-      { label: tr('dir.forceLtr'), run: () => list.forEach((t) => setTabDir(t, 'ltr')) },
-      'sep',
-      { label: tr('dir.settingsDefault'), run: () => list.forEach((t) => setTabDir(t, null)) },
-    ] },
     { icon: ICON.window, label: tr('tabs.moveToNewWindow'), disabled: n >= tabs.length, run: () => { tabSel.clear(); detachTabs(list, false); } },
     'sep',
     { icon: ICON.x, label: tr('tabs.closeN', { n: fa(n) }), key: 'Ctrl+W', run: () => closeTabs(list) },
@@ -1431,23 +1424,14 @@ async function reopenClosed() {
 }
 
 function tabMenu(t, x, y) {
-  const idx = tabs.indexOf(t);
   const others = [...groups.values()].filter((g) => g.id !== t.groupId);
   const cur = active();
   showMenu([
-    { icon: ICON.plusSquare, label: tr('menu.file.newTab'), key: 'Ctrl+T', run: () => newTab() },
     inSplit(t) ? { icon: SEPARATE_ICON, label: tr('split.separateDocs'), run: () => endSplit(t.id) }
       : t !== cur && cur ? { icon: ICON_SPLIT, label: tr('split.openBesideActive'), key: 'Ctrl+\\', run: () => openSplit(cur, t) }
         : { icon: ICON_SPLIT, label: tr('split.openBesideOther'), key: 'Ctrl+\\', run: () => pickSplit() },
     'sep',
     { icon: aiRenameOn() ? RENAME_AI_ICON : ICON.edit, label: tr('tabs.rename'), key: 'F2', run: () => startRename(t) },
-    { icon: ICON.direction, label: tr('dir.docDir'), sub: [
-      { label: tr('dir.forceRtl'), checked: tabAlign(t) === 'rtl', run: () => setTabDir(t, 'rtl') },
-      { label: tr('dir.auto'), tag: tr('dir.byText'), checked: tabAlign(t) === 'auto', run: () => setTabDir(t, 'auto') },
-      { label: tr('dir.forceLtr'), checked: tabAlign(t) === 'ltr', run: () => setTabDir(t, 'ltr') },
-      'sep',
-      { label: tr('dir.settingsDefault'), disabled: !t.align, run: () => setTabDir(t, null) },
-    ] },
     'sep',
     { icon: ICON.group, label: tr('tabs.addToNewGroup'), run: () => addToNewGroup(t) },
     others.length ? { icon: '', label: tr('tabs.addToGroup'), sub: others.map((g) => ({ label: g.name || tr('group.unnamed'), icon: `<span class="gdot" style="--g:${colorOf(g)}"></span>`, run: () => setGroup(t, g.id) })) } : null,
@@ -1461,7 +1445,6 @@ function tabMenu(t, x, y) {
     'sep',
     { icon: ICON.x, label: tr('common.close'), key: 'Ctrl+W', run: () => closeTab(t) },
     { icon: '', label: tr('tabs.closeOthers'), disabled: tabs.length < 2, run: async () => { for (const o of tabs.filter((o) => o !== t)) if (!(await closeTab(o))) break; } },
-    { icon: '', label: tr('tabs.closeAfter'), disabled: idx === tabs.length - 1, run: async () => { for (const o of tabs.slice(idx + 1)) if (!(await closeTab(o))) break; } },
     { icon: '', label: tr('tabs.reopenClosed'), key: 'Ctrl+Shift+T', disabled: !closedStack.length, run: reopenClosed },
     'sep',
     vtabsSwitch(),
@@ -1469,7 +1452,6 @@ function tabMenu(t, x, y) {
     { icon: ICON.folder, label: tr('file.showInFolder'), disabled: !t.path, run: () => api.reveal(t.path) },
     { icon: ICON.file, label: tr('file.copyFile'), run: () => copyFileToClipboard(t) },
     { icon: ICON.copy, label: tr('file.copyPath'), disabled: !t.path, run: () => { navigator.clipboard.writeText(t.path); toast(tr('toast.pathCopied'), 'ok'); } },
-    { icon: ICON.history, label: tr('toolbar.history'), key: 'Ctrl+Shift+H', disabled: !t.path, run: () => { activateTab(t.id); historyPanel.show(); } },
   ], x, y);
 }
 
@@ -2799,7 +2781,7 @@ async function openSettings(section = 'look') {
   const step = (get, change, fmt) => {
     const val = el('span', {}, fmt(get()));
     const go = (d) => () => { change(d); val.textContent = fmt(get()); paintPreview(); };
-    return el('div', { class: 'st' }, el('button', { title: tr('common.more'), html: ICON.plus, onclick: go(1) }), val, el('button', { title: tr('common.less'), html: ICON.minus, onclick: go(-1) }));
+    return el('div', { class: 'st' }, ...plusValMinus(el('button', { title: tr('common.more'), html: ICON.plus, onclick: go(1) }), val, el('button', { title: tr('common.less'), html: ICON.minus, onclick: go(-1) })));
   };
   const clampSet = (key, stepBy, min, max) => (d) => updateSettings({ [key]: Math.round(Math.min(max, Math.max(min, settings[key] + d * stepBy)) * 100) / 100 });
   const fontSel = (key, first) => {
@@ -2914,7 +2896,7 @@ async function openSettings(section = 'look') {
         toggle('autoPair', tr('settings.write.autoPair'), tr('settings.write.autoPairHint')),
         toggle('pasteLink', tr('settings.write.pasteLink'), tr('settings.write.pasteLinkHint')),
         toggle('plainAfterPaste', tr('settings.write.plainAfterPaste'), tr('settings.write.plainAfterPasteHint')),
-        row(tr('settings.write.defaultDir'), tr('settings.write.defaultDirHint'), seg([['rtl', tr('dir.rtlShort')], ['auto', tr('dir.auto')], ['ltr', tr('dir.ltrShort')]], () => settings.dirMode || 'auto', (v) => updateSettings({ dirMode: v })))),
+        row(tr('settings.write.defaultDir'), tr('settings.write.defaultDirHint'), seg(rtlFirst([['rtl', tr('dir.rtlShort')], ['auto', tr('dir.auto')], ['ltr', tr('dir.ltrShort')]]), () => settings.dirMode || 'auto', (v) => updateSettings({ dirMode: v })))),
       label(tr('settings.write.tools')), group(
         toggle('spellcheck', tr('settings.write.spellcheckTag')),
         row(tr('safeMode.title'), tr('settings.write.safeModeHint'), el('span', { class: 'row-end' }, kbd('F8'),
@@ -3049,7 +3031,6 @@ async function openSettings(section = 'look') {
 // ======================================================================
 function openMainMenu(anchor) {
   const r = anchor.getBoundingClientRect();
-  const recent = settings.recent;
   const fontNow = (key) => (settings[key] && !FONTS.find((f) => f.id === settings[key]) ? [{ label: settings[key], checked: true, style: `font-family: '${settings[key]}'`, run: () => {} }] : []);
   anchor.classList.add('open');
   showMenu([
@@ -3061,12 +3042,6 @@ function openMainMenu(anchor) {
     ] },
     { icon: ICON.search, label: tr('menu.file.quickOpen'), key: 'Ctrl+P', run: openQuickOpen },
     { icon: ICON.folder, label: tr('menu.file.openFolder'), key: 'Ctrl+Shift+O', run: () => openFolder() },
-    { icon: ICON.clock, label: tr('menu.file.recent'), disabled: !recent.length, sub: [
-      ...recent.map((x) => ({ icon: ICON.file, label: basename(x.path), run: () => openPath(x.path) })),
-      'sep',
-      { icon: ICON.sidebar, label: tr('menu.file.showInSidebar'), run: () => updateSettings({ sidebar: true, sideView: 'recent' }) },
-      { icon: ICON.trash, label: tr('settings.files.clearList'), run: () => updateSettings({ recent: [] }) },
-    ] },
     { icon: ICON.save, label: tr('menu.file.saveAsDots'), key: 'Ctrl+Shift+S', run: () => save(active(), true) },
     { icon: ICON.copy, label: tr('common.saveAll'), key: 'Ctrl+Alt+S', run: saveAll },
     { icon: ICON.window, label: tr('menu.file.newWindow'), key: 'Ctrl+N', run: () => api.newWindow() },
@@ -3074,10 +3049,6 @@ function openMainMenu(anchor) {
     { icon: ICON.sidebar, label: tr('sidebar.title'), key: 'Ctrl+Shift+L', switch: () => settings.sidebar && !sidebarAutoHidden, run: toggleSidebar },
     vtabsSwitch(),
     { icon: ICON.code, label: tr('status.sourceCode'), key: 'Ctrl+/', switch: () => !!(active() && active().mode === 'source'), run: toggleSource },
-    { icon: ICON.lock, label: tr('safeMode.title'), key: 'F8', switch: () => !!(active() && active().locked), run: () => { const a = active(); if (a) setLocked(a, !a.locked); } },
-    { icon: ICON.tickSquare, label: tr('menu.view.spellcheck'), switch: () => !!settings.spellcheck, run: () => toggleSetting('spellcheck') },
-    { icon: ICON.pin, label: tr('menu.view.alwaysOnTop'), switch: () => onTop(), run: () => setWindowOnTop(!onTop()) },
-    { icon: ICON.zoom, label: tr('status.zoom'), stepper: { value: () => tr('status.percent', { n: fa(Math.round((settings.zoom || 1) * 100)) }), up: () => zoomBy(1), down: () => zoomBy(-1) } },
     'sep',
     { icon: ICON.palette, label: tr('settings.sec.look'), sub: [
       { header: tr('settings.look.theme') },
@@ -3093,7 +3064,6 @@ function openMainMenu(anchor) {
       'sep',
       { label: tr('menu.look.windowsFonts'), run: () => openSettings('font') },
       { label: tr('menu.look.appIcon'), run: () => openSettings('icon') },
-      { label: tr('menu.look.openThemesFolder'), run: () => api.openThemesFolder() },
     ] },
     { icon: ICON.settings, label: tr('settings.title'), key: 'Ctrl+,', run: () => openSettings() },
     { icon: ICON.keyboard, label: tr('menu.shortcuts'), run: showShortcuts },
@@ -3348,8 +3318,8 @@ const stepper = (label, get, change, fmt) => {
   show();
   return el('div', { class: 'sp-row' }, el('span', { class: 'sp-label' }, label),
     el('span', { class: 'sp-step' },
-      el('button', { class: 'sp-btn', title: tr('common.more'), html: ICON.plus, onclick: () => { change(1); show(); } }), val,
-      el('button', { class: 'sp-btn', title: tr('common.less'), html: ICON.minus, onclick: () => { change(-1); show(); } })));
+      ...plusValMinus(el('button', { class: 'sp-btn', title: tr('common.more'), html: ICON.plus, onclick: () => { change(1); show(); } }), val,
+        el('button', { class: 'sp-btn', title: tr('common.less'), html: ICON.minus, onclick: () => { change(-1); show(); } }))));
 };
 const resetButton = (run, text) => el('button', { class: 'btn sp-reset', onclick: run, html: `${RESET_ICON}<span>${text || tr('common.resetDefault')}</span>` });
 
