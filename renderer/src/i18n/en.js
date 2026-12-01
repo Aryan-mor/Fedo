@@ -901,6 +901,7 @@ export default {
   'settings.ai.noFallback': 'No fallback',
   'settings.ai.pasteKey': 'Paste API key here',
   'settings.ai.presets': 'Presets',
+  'settings.ai.presetCustom': 'Custom',
   'settings.ai.privacy.claude': 'Text you send to {name} goes to Anthropic. See Anthropic’s privacy policy for data retention.',
   'settings.ai.privacy.gemini': 'Text you send to {name} goes to Google. On the free tier, Google may use it to improve its models.',
   'settings.ai.privacy.local': 'Text never leaves this computer; the model runs locally.',

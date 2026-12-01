@@ -1267,18 +1267,37 @@ export function noteDocChange(t) {
   if (n !== t._fdCount) { t._fdCount = n; persistMarks(t); C.marksChanged(t); }
 }
 
+/** after «Custom» in the AI settings: focus the service address, not the key field (until this time) */
+let baseFocusUntil = 0;
+
 // ---------- tab name suggestions: only when asked, from the rename field ----------
 export const RENAME_AI_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 20.5h4l9-9-4-4-9 9z"/><path d="M11 9l4 4"/><path d="M18.5 2.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"/></svg>';
 export const aiRenameOn = () => aiOn() && set().aiTabNames !== false;
 export function noteChangeForName() { /* suggestions are made on request now */ }
+// A Persian document gets six ideas: three English names (handy for file names) and three Persian ones.
+const isPersianDoc = (md) => {
+  const fa = (md.match(/[\u0600-\u06FF]/g) || []).length;
+  const en = (md.match(/[A-Za-z]/g) || []).length;
+  return fa > 0 && fa >= en;
+};
+const cleanNames = (text) => String(text || '').split('\n').map((x) => x.replace(/^[\s\-*•\d.)«"]+|[»".]+$/g, '').trim()).filter((x) => x && x.length <= 60);
 async function suggestNames(t) {
   const md = t.crepe ? t.crepe.getMarkdown() : String(t.md || '');
   if (md.split(/\s+/).filter(Boolean).length < 3) throw { kind: 'short' };
+  const fa = isPersianDoc(md);
   const r = await runJob({
-    system: 'You name documents. Reply with exactly three short file names (2 to 5 words each) for the document, one per line, in the language of the document. No numbering, no quotes, no file extension, no punctuation at the end.',
+    system: fa
+      ? 'You name documents. The document is in Persian. Reply with exactly six short file names (2 to 5 words each), one per line: first three names in English, then three names in Persian. No headings, no numbering, no quotes, no file extension, no punctuation at the end.'
+      : 'You name documents. Reply with exactly three short file names (2 to 5 words each) for the document, one per line, in the language of the document. No numbering, no quotes, no file extension, no punctuation at the end.',
     messages: [{ role: 'user', text: md.slice(0, 4000) }], temperature: 0.6,
   }).promise;
-  return String(r.text || '').split('\n').map((x) => x.replace(/^[\s\-*•\d.)«"]+|[»".]+$/g, '').trim()).filter((x) => x && x.length <= 60).slice(0, 3);
+  const all = cleanNames(r.text);
+  if (!fa) return { names: all.slice(0, 3), split: 0 };
+  // sort by script, whatever order the model used: English first, then Persian
+  const pe = (x) => /[\u0600-\u06FF]/.test(x);
+  const en = all.filter((x) => !pe(x)).slice(0, 3);
+  const pr = all.filter(pe).slice(0, 3);
+  return { names: [...en, ...pr], split: en.length && pr.length ? en.length : 0 };
 }
 /** under the rename field: a button that asks for name ideas; returns a cleanup */
 export function nameChips(t, input, pick) {
@@ -1293,12 +1312,15 @@ export function nameChips(t, input, pick) {
     box.style.top = r.bottom + 8 + 'px';
     box.style.left = Math.max(10, Math.min(langDir() === 'rtl' ? r.right - w : r.left, innerWidth - w - 10)) + 'px';
   };
-  const show = (names) => {
-    cs.replaceChildren(...names.map((n) => {
+  const show = (names, split = 0) => {
+    const chips = names.map((n) => {
       const b = el('button', { class: 'fd-chip', role: 'option', dir: 'auto' }, n);
       b.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); pick(n); });
       return b;
-    }));
+    });
+    // English and Persian ideas on their own rows
+    if (split) chips.splice(split, 0, el('span', { class: 'brk', 'aria-hidden': 'true' }));
+    cs.replaceChildren(...chips);
     place();
   };
   btn.addEventListener('mousedown', async (e) => {
@@ -1312,10 +1334,10 @@ export function nameChips(t, input, pick) {
     btn.disabled = true;
     btn.replaceChildren(el('span', { class: 'fd-spin' }), tr('ai.rename.suggesting'));
     try {
-      const names = await suggestNames(t);
+      const { names, split } = await suggestNames(t);
       if (!alive) return;
       btn.remove();
-      show(names.length ? names : []);
+      show(names, split);
       if (!names.length) cs.replaceChildren(el('span', { class: 'fd-nmsg' }, tr('ai.rename.none')));
     } catch (err) {
       if (!alive) return;
@@ -1351,10 +1373,11 @@ function modelPicker({ label, value, list, none, onPick }) {
     const pick = (v) => { close(); onPick(v); };
     const row = (m) => {
       const on = m.id === value;
-      // tags first, on the right; the model id after them
+      // tags sit on the right in both languages: in Persian before the model id (which takes the left), in English after it
+      const tags = [tagOf(m, true), m.free ? el('span', { class: 'fd-mt ok' }, tr('ai.model.free')) : null];
+      const id = el('span', { class: 'id', dir: 'ltr' }, m.id);
       const b = el('button', { class: 'fd-mr' + (on ? ' on' : ''), role: 'option', 'aria-selected': String(on) },
-        el('span', { class: 'ck', html: ICON.check }), tagOf(m, true),
-        m.free ? el('span', { class: 'fd-mt ok' }, tr('ai.model.free')) : null, el('span', { class: 'id', dir: 'ltr' }, m.id));
+        el('span', { class: 'ck', html: ICON.check }), ...(langDir() === 'rtl' ? [...tags, id] : [id, ...tags]));
       b.addEventListener('click', () => pick(m.id));
       b.addEventListener('mousemove', () => setFocus(items.indexOf(b)));
       items.push(b);
@@ -1563,16 +1586,26 @@ export function settingsSection(h) {
       save.addEventListener('click', doSave);
       inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); doSave(); } });
       keyBox.replaceChildren(inp, save);
-      requestAnimationFrame(() => inp.focus());
+      requestAnimationFrame(() => { if (Date.now() > baseFocusUntil) inp.focus(); }); // «Custom» wants the address first
     };
     paintKey();
     paintModels();
     const base = el('input', { type: 'text', class: 'fd-in ltr wide', value: s.aiBaseUrl || '', placeholder: tr('settings.ai.baseUrlPh'), 'aria-label': tr('settings.ai.baseUrl'), spellcheck: 'false' });
     // another address is another service: its own key and models
     const setBase = (u) => { C.updateSettings({ aiBaseUrl: u, aiOaiModel: '', aiOaiFallback: '' }); show('conn'); };
-    base.addEventListener('change', () => setBase(base.value.trim().replace(/\/+$/, '')));
+    base.addEventListener('change', () => {
+      const u = base.value.trim().replace(/\/+$/, '');
+      // an address of the user's own is remembered, so «Custom» brings it back after trying a preset
+      if (u && !PRESETS.some((x) => x[1] === u)) C.updateSettings({ aiCustomBaseUrl: u });
+      setBase(u);
+    });
+    // «Custom»: a service that is not in the list; the address field is emptied (or gets the last own address) and focused
+    const custom = () => { baseFocusUntil = Date.now() + 1500; setBase(s.aiCustomBaseUrl || ''); };
+    if (Date.now() < baseFocusUntil) requestAnimationFrame(() => base.focus());
+    const chip = (label, on, run, dir) => el('button', { class: 'fd-preset' + (on ? ' on' : ''), role: 'radio', 'aria-checked': String(on), dir, onclick: run }, label);
     const chips = el('div', { class: 'fd-presets', role: 'radiogroup', 'aria-label': tr('settings.ai.presets') },
-      PRESETS.map(([n, u]) => el('button', { class: 'fd-preset' + (preset && preset[1] === u ? ' on' : ''), role: 'radio', 'aria-checked': String(!!preset && preset[1] === u), dir: 'ltr', onclick: () => setBase(u) }, n)));
+      PRESETS.map(([n, u]) => chip(n, !!preset && preset[1] === u, () => setBase(u), 'ltr')),
+      chip(tr('settings.ai.presetCustom'), !preset, custom, 'auto'));
     return [
       label(tr('settings.ai.provider')),
       el('div', { class: 'fd-pv set-free', role: 'radiogroup', 'aria-label': tr('settings.ai.provider') },

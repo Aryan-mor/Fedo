@@ -11,12 +11,24 @@ import './chrome.css';
 
 import vazAr400 from '@fontsource/vazirmatn/files/vazirmatn-arabic-400-normal.woff2?url';
 import vazAr700 from '@fontsource/vazirmatn/files/vazirmatn-arabic-700-normal.woff2?url';
+import vazLa400 from '@fontsource/vazirmatn/files/vazirmatn-latin-400-normal.woff2?url';
+import vazLa500 from '@fontsource/vazirmatn/files/vazirmatn-latin-500-normal.woff2?url';
+import vazLa600 from '@fontsource/vazirmatn/files/vazirmatn-latin-600-normal.woff2?url';
+import vazLa700 from '@fontsource/vazirmatn/files/vazirmatn-latin-700-normal.woff2?url';
 
 // Monospace fonts draw Persian letters disconnected. "NvArabic" covers only Persian/Arabic
 // characters and sits first in the code font stack, so code stays monospace and Persian stays readable.
 const AR_RANGE = 'U+0600-06FF, U+0750-077F, U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFF, U+200C-200F';
 for (const [url, weight] of [[vazAr400, '400'], [vazAr700, '700']]) {
   const f = new FontFace('NvArabic', `url(${url})`, { weight, unicodeRange: AR_RANGE });
+  document.fonts.add(f);
+  f.load().catch(() => {});
+}
+
+// English interface: many Persian fonts (Dana, IRANYekan and other "FaNum" fonts) draw 0-9 as Persian digits.
+// "NvLatinDigits" covers only 0-9 and goes first in the UI font stack in English, so numbers stay Latin.
+for (const [url, weight] of [[vazLa400, '400'], [vazLa500, '500'], [vazLa600, '600'], [vazLa700, '700']]) {
+  const f = new FontFace('NvLatinDigits', `url(${url})`, { weight, unicodeRange: 'U+0030-0039' });
   document.fonts.add(f);
   f.load().catch(() => {});
 }

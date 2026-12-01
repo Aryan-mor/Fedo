@@ -1922,11 +1922,23 @@ function saveModal(t, as) {
     const editBtn = el('button', { class: 'sv-chip icon sv-edit', title: tr('save.editPresets'), 'aria-label': tr('save.editPresets'), html: ICON.edit,
       onclick: async () => { ov.style.visibility = 'hidden'; await editNamePresets(); ov.style.visibility = ''; renderChips(); inp.focus(); } });
     chips.append(stampBtn, names, editBtn);
+    // a ready-made name fills an empty field and replaces the selected part; with nothing selected it is
+    // added where the caret is (with a space on each side where needed) instead of replacing the whole name
+    const addPresetName = (n) => {
+      const v = inp.value;
+      const a = inp.selectionStart ?? v.length, b = inp.selectionEnd ?? v.length;
+      if (!v.trim() || (a === 0 && b === v.length)) { inp.value = n; inp.setSelectionRange(n.length, n.length); return; }
+      const before = v.slice(0, a), after = v.slice(b);
+      const text = (before && !/\s$/.test(before) ? ' ' : '') + n + (after && !/^\s/.test(after) ? ' ' : '');
+      inp.value = before + text + after;
+      const at = before.length + text.length - (after && !/^\s/.test(after) ? 1 : 0);
+      inp.setSelectionRange(at, at);
+    };
     let showAll = false;
     const renderChips = () => {
       names.innerHTML = '';
       const list = settings.namePresets || DEFAULT_NAME_PRESETS;
-      const btns = list.map((n) => el('button', { class: 'sv-chip', dir: 'auto', onclick: () => { inp.value = n; inp.focus(); paint(); } }, n));
+      const btns = list.map((n) => el('button', { class: 'sv-chip', dir: 'auto', onmousedown: (e) => e.preventDefault(), onclick: () => { addPresetName(n); inp.focus(); paint(); } }, n));
       names.append(...btns);
       if (showAll) return;
       requestAnimationFrame(() => {
@@ -2479,6 +2491,8 @@ function applyTheme() {
     if (settings[key]) root.setProperty(v, fontStack(settings[key], SANS));
     else root.removeProperty(v);
   }
+  // English interface: a chosen Persian font may draw 0-9 as Persian digits; keep them Latin (see main.js)
+  if (settings.uiFont && getLang() === 'en') root.setProperty('--font-ui', "'NvLatinDigits', " + fontStack(settings.uiFont, SANS));
   // headings follow the text font unless they were given their own
   if (settings.textFont && !settings.headFont) root.setProperty('--font-head', fontStack(settings.textFont, SANS));
   if (THEMES.find((x) => x.id === id) && id === 'sepia') root.setProperty('--text-size', settings.fontSize + 2 + 'px');

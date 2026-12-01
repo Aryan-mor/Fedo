@@ -901,6 +901,7 @@ export default {
   'settings.ai.noFallback': 'بدون پشتیبان',
   'settings.ai.pasteKey': 'کلید را اینجا بچسبانید',
   'settings.ai.presets': 'سرویس‌های آماده',
+  'settings.ai.presetCustom': 'سفارشی',
   'settings.ai.privacy.claude': 'متنی که به {name} می‌دهید به Anthropic فرستاده می‌شود. درباره‌ی نگهداری داده‌ها، قوانین Anthropic را ببینید.',
   'settings.ai.privacy.gemini': 'متنی که به {name} می‌دهید به گوگل فرستاده می‌شود. در پلن رایگان، گوگل ممکن است از آن برای بهبود مدل‌هایش استفاده کند.',
   'settings.ai.privacy.local': 'متن از این رایانه بیرون نمی‌رود؛ مدل روی خود رایانه اجرا می‌شود.',
