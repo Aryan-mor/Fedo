@@ -136,6 +136,9 @@ function buildLayout() {
     el('div', { class: 'cap', id: 'cap-menu' },
       el('button', { class: 'icon-btn', id: 'btn-menu', title: tr('toolbar.mainMenu'), html: ICON.menu, onclick: (e) => openMainMenu(e.currentTarget) })),
     el('button', { id: 'upd-pill', hidden: true, onclick: (e) => openUpdatePop(e.currentTarget) }),
+    // the assistant for the whole document: beside the main menu (on its left) in both languages
+    el('button', { class: 'fd-pill', id: 'btn-fedora', title: tr('toolbar.assistantTip'), onclick: (e) => openTopFedora(active(), e.currentTarget) },
+      el('span', { class: 'ic', html: aiIconHTML(settings) }), el('span', { class: 'nm' }, aiName(settings))),
     el('div', { class: 'cap tabstrip', id: 'tabstrip' },
       el('div', { id: 'tabs' }),
       el('button', { class: 'icon-btn', id: 'btn-newtab', title: tr('menu.file.newTab'), html: ICON.plus, onclick: () => newTab() })),
@@ -145,10 +148,7 @@ function buildLayout() {
       el('button', { class: 'icon-btn', id: 'btn-pin', title: tr('toolbar.pin'), 'aria-label': tr('toolbar.pin'), 'aria-pressed': 'false', html: ICON.pin, onclick: () => togglePin() }),
       el('button', { class: 'icon-btn', id: 'btn-history', title: tr('toolbar.history'), html: ICON.history, onclick: () => historyPanel.toggle() }),
       el('button', { class: 'icon-btn', id: 'btn-find', title: tr('toolbar.find'), html: ICON.search, onclick: () => ($('#findbar').hidden ? openFind(false) : closeFind()) }),
-      el('button', { class: 'icon-btn', id: 'btn-copyall', title: tr('toolbar.copyAll'), html: ICON.copy, onclick: () => copyWholeDoc() })),
-    // the assistant for the whole document
-    el('button', { class: 'fd-pill', id: 'btn-fedora', title: tr('toolbar.assistantTip'), onclick: (e) => openTopFedora(active(), e.currentTarget) },
-      el('span', { class: 'ic', html: aiIconHTML(settings) }), el('span', { class: 'nm' }, aiName(settings))));
+      el('button', { class: 'icon-btn', id: 'btn-copyall', title: tr('toolbar.copyAll'), html: ICON.copy, onclick: () => copyWholeDoc() })));
 
   const sidebar = el('div', { id: 'sidebar' },
     el('div', { class: 'side-tabs' },
@@ -2387,7 +2387,7 @@ async function renderTree(force = false) {
       head.addEventListener('click', () => head.classList.toggle('collapsed'));
       return [head, el('div', { class: 'tree-children' }, build(n.children).flat())];
     }
-    const item = el('div', { class: 'tree-item', 'data-path': n.path, title: n.path, html: ICON.file }, el('span', { dir: bidi(n.name) }, n.name.replace(/\.(md|markdown|mdown|mkd)$/i, '')));
+    const item = el('div', { class: 'tree-item', 'data-path': n.path, title: n.path, html: ICON.page }, el('span', { dir: bidi(n.name) }, n.name.replace(/\.(md|markdown|mdown|mkd)$/i, '')));
     item.addEventListener('click', () => openPath(n.path));
     return item;
   });
