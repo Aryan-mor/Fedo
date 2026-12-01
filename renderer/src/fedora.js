@@ -1312,17 +1312,35 @@ export function nameChips(t, input, pick) {
     box.style.top = r.bottom + 8 + 'px';
     box.style.left = Math.max(10, Math.min(langDir() === 'rtl' ? r.right - w : r.left, innerWidth - w - 10)) + 'px';
   };
+  // ideas as a quiet list, one per row; English and Persian ideas split by a thin line.
+  // ↑ / ↓ move through them from the name field and Enter takes the highlighted one
+  let rows = []; let hi = -1;
+  const setHi = (i) => { hi = i; rows.forEach((r, k) => r.classList.toggle('hi', k === hi)); };
   const show = (names, split = 0) => {
-    const chips = names.map((n) => {
-      const b = el('button', { class: 'fd-chip', role: 'option', dir: 'auto' }, n);
+    rows = names.map((n, i) => {
+      const b = el('button', { class: 'fd-nrow', role: 'option', dir: 'auto', title: n }, n);
       b.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); pick(n); });
+      b.addEventListener('mousemove', () => { if (hi !== i) setHi(i); });
       return b;
     });
-    // English and Persian ideas on their own rows
-    if (split) chips.splice(split, 0, el('span', { class: 'brk', 'aria-hidden': 'true' }));
-    cs.replaceChildren(...chips);
+    const kids = [...rows];
+    if (split) kids.splice(split, 0, el('div', { class: 'fd-nsep', role: 'separator' }));
+    cs.setAttribute('role', 'listbox');
+    cs.replaceChildren(...kids);
+    hi = -1;
     place();
   };
+  const onKey = (e) => {
+    if (!rows.length) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault(); e.stopImmediatePropagation();
+      setHi(hi < 0 ? (e.key === 'ArrowDown' ? 0 : rows.length - 1) : (hi + (e.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length);
+    } else if (e.key === 'Enter' && hi >= 0) {
+      e.preventDefault(); e.stopImmediatePropagation();
+      pick(rows[hi].textContent);
+    }
+  };
+  input.addEventListener('keydown', onKey, true);
   btn.addEventListener('mousedown', async (e) => {
     // keep the field focused (leaving it would end the rename)
     e.preventDefault(); e.stopPropagation();
@@ -1350,7 +1368,7 @@ export function nameChips(t, input, pick) {
   for (const ev of ['pointerdown', 'click', 'dblclick']) box.addEventListener(ev, (e) => e.stopPropagation());
   document.body.append(box);
   place();
-  return () => { alive = false; box.remove(); };
+  return () => { alive = false; input.removeEventListener('keydown', onKey, true); box.remove(); };
 }
 
 // ---------- model picker: a searchable list in the app's own style ----------
