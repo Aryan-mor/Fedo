@@ -175,7 +175,16 @@ export function changedBlocks(tr) {
       out.push([start, end]);
     });
   });
-  return out;
+  // one range per block: a transaction can hold hundreds of steps on the same block (e.g. renumbering
+  // every item of a long list), and redoing that block once per step froze the window for many seconds
+  out.sort((x, y) => x[0] - y[0]);
+  const merged = [];
+  for (const r of out) {
+    const last = merged[merged.length - 1];
+    if (last && r[0] <= last[1]) last[1] = Math.max(last[1], r[1]);
+    else merged.push(r.slice());
+  }
+  return merged;
 }
 export const ltrIslands = $prose(() => new Plugin({
   key: islandKey,
