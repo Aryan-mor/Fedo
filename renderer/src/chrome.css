@@ -787,6 +787,8 @@ body.tab-drop #tabstrip, body.tab-drop #vtabs { background: var(--sel); box-shad
 .sv-folder .hb { direction: rtl; }
 [dir='ltr'] .sv-folder .hb { direction: ltr; }
 .sv-outs { justify-content: flex-end; }
+/* the output names sit on the left in both languages */
+html[dir='ltr'] .sv-outs { justify-content: flex-start; }
 .sv-formats { gap: 10px; }
 .sv-fmt { height: 96px; border-radius: 14px; background: var(--sheet); border: 1px solid color-mix(in srgb, var(--fg) 12%, transparent); padding: 12px 12px 10px; align-items: flex-start; justify-content: space-between; gap: 0; text-align: start; transition: box-shadow 0.15s, border-color 0.15s, transform 0.15s; }
 .sv-fmt:hover { border-color: color-mix(in srgb, var(--fg) 12%, transparent); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08); transform: translateY(-1px); }

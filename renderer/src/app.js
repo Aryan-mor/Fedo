@@ -2654,9 +2654,10 @@ function applyTheme() {
   const themeHead = firstFamily(cs.getPropertyValue('--font-head')) || themeText;
   const en = settings.textFontEn || DEFAULT_EN_FONT;
   const q = (f) => `'${String(f).replace(/'/g, '')}'`;
-  const docStack = (faFont) => `${q(faOnly(faFont))}, ${q(en)}, ${q(faFont)}, 'Segoe UI', system-ui, sans-serif`;
-  root.setProperty('--font-text', docStack(settings.textFont || themeText));
-  root.setProperty('--font-head', docStack(settings.headFont || settings.textFont || themeHead));
+  const docStack = (faFont, enFont) => `${q(faOnly(faFont))}, ${q(enFont)}, ${q(faFont)}, 'Segoe UI', system-ui, sans-serif`;
+  root.setProperty('--font-text', docStack(settings.textFont || themeText, en));
+  // headings: their own Persian and English fonts, each «same as text» unless chosen
+  root.setProperty('--font-head', docStack(settings.headFont || settings.textFont || themeHead, settings.headFontEn || en));
   // the interface: the chosen font, else by the interface language (Inter in English, Vazirmatn in Persian)
   if (settings.uiFont) root.setProperty('--font-ui', (getLang() === 'en' ? "'NvLatinDigits', " : '') + fontStack(settings.uiFont, SANS));
   else if (getLang() === 'en') root.setProperty('--font-ui', "'Inter', 'Vazirmatn', 'Segoe UI', system-ui, sans-serif");
@@ -3097,14 +3098,18 @@ async function openSettings(section = 'look') {
     ] },
     { id: 'ai', name: tr('settings.sec.ai'), icon: AI_SPARK, color: 'linear-gradient(135deg, #5B6CF0, #C04BD8 55%, #F0557A)', body: () => fedoraSettings({ row, group, label, sw, seg }) },
     { id: 'font', name: tr('settings.sec.font'), icon: ICON.textSize, color: '#8E5BD9', body: () => (defHints.length = 0, [
-      el('div', { class: 'lbl lbl-act' }, el('span', {}, tr('settings.font.docFonts')), el('span', { class: 'lbl-note' }, tr('settings.font.docFontsHint'))),
+      // three groups: body text and headings each take a Persian and an English font; the interface has its own
+      el('div', { class: 'lbl lbl-act' }, el('span', {}, tr('settings.font.body')), el('span', { class: 'lbl-note' }, tr('settings.font.docFontsHint'))),
       group(
         row(tr('settings.font.fa'), tr('settings.font.faHint'), fontSel('textFont')),
         row(tr('settings.font.en'), tr('settings.font.enHint'), fontSel('textFontEn', { id: '', name: DEFAULT_EN_FONT + ' · ' + tr('common.defaultTag') }, [{ id: 'Vazirmatn', name: 'Vazirmatn' }]))),
-      label(tr('settings.font.headUi')),
+      label(tr('settings.font.headGroup')),
       group(
-        row(tr('settings.font.headings'), null, fontSel('headFont', { id: '', name: tr('font.sameAsText') })),
-        row(tr('settings.font.ui'), null, fontSel('uiFont', { id: '', name: tr('font.byLanguage') }))),
+        row(tr('settings.font.fa'), null, fontSel('headFont', { id: '', name: tr('font.sameAsText') })),
+        row(tr('settings.font.en'), null, fontSel('headFontEn', { id: '', name: tr('font.sameAsText') }, [{ id: 'Inter', name: 'Inter' }, { id: 'Vazirmatn', name: 'Vazirmatn' }]))),
+      label(tr('settings.font.interface')),
+      group(
+        row(tr('settings.font.ui'), tr('settings.font.uiHint'), fontSel('uiFont', { id: '', name: tr('font.byLanguage') }))),
       el('div', { class: 'lbl lbl-act' }, el('span', {}, tr('settings.font.myDefaults')), resetFedo),
       group(
         defRow(tr('settings.font.textSize'), step(() => docDefaults().fontSize, setDef('fontSize', 1, 12, 32), (v) => fa(v)), 'fontSize', (v) => fa(v)),
