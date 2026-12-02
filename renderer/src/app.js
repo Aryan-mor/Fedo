@@ -2616,8 +2616,14 @@ function renderOutline() {
     outline.rows.push(row);
   });
   outline.items = items;
+  outline.fill = el('i', { class: 'ol-fill', 'aria-hidden': 'true' });
+  outline.mark = el('i', { class: 'ol-mark', 'aria-hidden': 'true' });
+  rail.prepend(outline.fill, outline.mark);
+  outline.rail = rail;
   body.append(rail);
+  rail.classList.add('ol-still'); // the first placement doesn't animate
   updateOutlineActive(true);
+  requestAnimationFrame(() => requestAnimationFrame(() => rail.classList.remove('ol-still')));
 }
 /** top of heading i relative to the top of the visible scroll area (px); null when it can't be measured */
 function outlineTop(t, h, sc) {
@@ -2632,24 +2638,49 @@ function outlineTop(t, h, sc) {
 function outlineActiveIndex(t) {
   const sc = outlineScroller(t);
   if (!sc || !outline.items.length) return -1;
-  if (sc.scrollTop <= 2) return 0; // at the very top, the first heading
-  if (sc.scrollTop > 0 && sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 4) return outline.items.length - 1; // at the very end, the last heading
+  if (sc.scrollTop <= 2) { outline.frac = 0; return 0; } // at the very top, the first heading
+  if (sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 4) { outline.frac = 1; return outline.items.length - 1; } // at the very end, the last heading
   const line = Math.min(80, sc.clientHeight * 0.25);
-  let a = 0;
+  let a = 0, ya = null, yn = null;
   for (let i = 0; i < outline.items.length; i++) {
     const y = outlineTop(t, outline.items[i], sc);
     if (y == null) { if (t.mode !== 'source') { scheduleOutline(); break; } continue; }
-    if (y <= line) a = i; else break;
+    if (y <= line) { a = i; ya = y; } else { yn = y; break; }
   }
+  // how far through this section the reading line is (0..1), for the rail's progress fill
+  outline.frac = ya == null ? 0 : yn == null
+    ? Math.min(1, sc.scrollTop / Math.max(1, sc.scrollHeight - sc.clientHeight))
+    : Math.max(0, Math.min(1, (line - ya) / Math.max(1, yn - ya)));
   return a;
 }
 function updateOutlineActive(force) {
   const t = outline.tab;
   if (!t || t !== active() || !outline.rows.length) return;
-  const a = Date.now() < outline.lock ? outline.active : outlineActiveIndex(t);
-  if (a === outline.active && !force) return;
+  const locked = Date.now() < outline.lock;
+  const a = locked ? outline.active : outlineActiveIndex(t);
+  if (a === outline.active && !force) { if (!locked) placeOutlineMarks(); return; }
   outline.active = a;
   paintOutline();
+}
+/** the marker sits on the active row; the fill runs down the rail to the reading position */
+function placeOutlineMarks() {
+  const { rows, rail, mark, fill } = outline;
+  const row = rows[outline.active];
+  if (!rail || !row) { if (mark) mark.style.opacity = '0'; if (fill) fill.style.height = '0px'; return; }
+  const top = row.offsetTop, h = row.offsetHeight;
+  mark.style.opacity = '1';
+  mark.style.transform = `translateY(${top + 5}px)`;
+  mark.style.height = Math.max(8, h - 10) + 'px';
+  let next = null;
+  for (let i = outline.active + 1; i < rows.length; i++) if (!rows[i].classList.contains('shut')) { next = rows[i]; break; }
+  const end = next ? next.offsetTop : rail.scrollHeight;
+  fill.style.height = Math.round(top + 5 + (outline.frac || 0) * Math.max(0, end - top - 5)) + 'px';
+}
+/** while rows open or close, keep the marks glued to them */
+function followOutlineMarks(ms = 340) {
+  const stop = performance.now() + ms;
+  const step = () => { placeOutlineMarks(); if (performance.now() < stop) requestAnimationFrame(step); };
+  requestAnimationFrame(step);
 }
 function paintOutline() {
   const { items, rows } = outline;
@@ -2660,18 +2691,23 @@ function paintOutline() {
   items.forEach((h, i) => {
     const row = rows[i];
     const show = h.kind !== 'sub' || all || h.parent === openMain;
-    if (row.hidden === show) { row.hidden = !show; if (show) { row.classList.remove('ol-in'); void row.offsetWidth; row.classList.add('ol-in'); } }
+    row.classList.toggle('shut', !show);
+    row.tabIndex = show ? 0 : -1;
+    if (show) row.removeAttribute('aria-hidden'); else row.setAttribute('aria-hidden', 'true');
     row.classList.toggle('on', i === a);
     row.classList.toggle('par', !!cur && cur.kind === 'sub' && i === cur.parent);
     if (i === a) row.setAttribute('aria-current', 'location'); else row.removeAttribute('aria-current');
   });
-  // keep the marked row in view inside the list
-  const row = rows[a], box = $('#outline-body');
-  if (row && box && !row.hidden) {
+  followOutlineMarks();
+  // keep the marked row in view inside the list, once the rows have settled
+  clearTimeout(outline.keepT);
+  outline.keepT = setTimeout(() => {
+    const row = rows[outline.active], box = $('#outline-body');
+    if (!row || !box) return;
     const r = row.getBoundingClientRect(), b = box.getBoundingClientRect();
-    if (r.top < b.top + 6) box.scrollTop -= b.top + 6 - r.top;
-    else if (r.bottom > b.bottom - 6) box.scrollTop += r.bottom - (b.bottom - 6);
-  }
+    if (r.top < b.top + 6) box.scrollBy({ top: r.top - b.top - 6, behavior: 'smooth' });
+    else if (r.bottom > b.bottom - 6) box.scrollBy({ top: r.bottom - b.bottom + 6, behavior: 'smooth' });
+  }, 300);
 }
 /** a click scrolls the document to the heading; the caret stays where it was */
 function outlineGo(t, i) {
@@ -2682,6 +2718,7 @@ function outlineGo(t, i) {
   if (y == null) { if (t.mode !== 'source') jumpTo(t.crepe, h.pos); return; }
   outline.lock = Date.now() + 1500;
   outline.active = i;
+  outline.frac = 0;
   paintOutline();
   sc.scrollTo({ top: Math.max(0, sc.scrollTop + y - 24), behavior: 'smooth' });
 }
@@ -2704,6 +2741,9 @@ function onOutlineScrollEnd(e) {
   const t = outline.tab;
   if (!t || e.target !== outlineScroller(t) || !outline.lock) return;
   outline.lock = 0;
+  // the clicked heading stays marked even if the page couldn't bring it to the top; the fill catches up
+  if (outlineActiveIndex(t) !== outline.active) outline.frac = 0;
+  placeOutlineMarks();
 }
 
 // ======================================================================

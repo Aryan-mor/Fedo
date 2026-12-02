@@ -131,28 +131,35 @@ html[dir='ltr'] #statusbar { flex-direction: row-reverse; }
 .tree-dir.collapsed + .tree-children { display: none; }
 .side-hd-tools { display: flex; align-items: center; gap: 2px; }
 .side-hd .side-hide.on { background: var(--ctl); color: var(--fg); }
-/* outline: a rail with the section in view marked; subheadings hang off it with a short tick */
-.ol-rail { display: flex; flex-direction: column; flex: none; margin-inline-start: 6px; padding-block: 2px; border-inline-start: 2px solid color-mix(in srgb, var(--fg) 16%, transparent); }
+/* outline: a rail with the section in view marked; subheadings hang off it with a short tick.
+   The marker slides between rows, the rail fills like a progress bar as you read, rows open and close softly. */
+.ol-rail { position: relative; display: flex; flex-direction: column; flex: none; margin-inline-start: 6px; padding-block: 2px; border-inline-start: 2px solid color-mix(in srgb, var(--fg) 14%, transparent); --ol-ease: cubic-bezier(0.22, 1, 0.36, 1); }
+.ol-fill, .ol-mark { position: absolute; inset-inline-start: -2px; top: 0; width: 2px; border-radius: 2px; pointer-events: none; z-index: 1; }
+.ol-fill { background: color-mix(in srgb, var(--accent) 32%, transparent); height: 0; transition: height 0.18s linear; }
+.ol-mark { background: var(--accent); height: 0; opacity: 0; transition: transform 0.38s var(--ol-ease), height 0.38s var(--ol-ease), opacity 0.2s; }
+.ol-still .ol-fill, .ol-still .ol-mark, .ol-still .outline-item { transition: none !important; }
 .outline-item {
   position: relative; flex: none; width: calc(100% + 2px); box-sizing: border-box; margin-inline-start: -2px;
-  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; max-height: calc(3.3em + 10px);
   padding-block: 0; padding-inline: 12px 8px; border: 0; border-block: 5px solid transparent; border-inline-start: 2px solid transparent;
   border-start-end-radius: 8px; border-end-end-radius: 8px; background: none; font: inherit; line-height: 1.65; text-align: start; white-space: normal;
-  color: var(--muted); cursor: pointer; transition: color 0.15s, background-color 0.15s, border-color 0.2s;
+  color: var(--muted); cursor: pointer;
+  transition: color 0.3s ease, background-color 0.15s, font-weight 0.3s, max-height 0.34s var(--ol-ease), border-width 0.34s var(--ol-ease), opacity 0.26s ease, transform 0.34s var(--ol-ease);
 }
 .outline-item > span { unicode-bidi: isolate; }
-.outline-item[hidden] { display: none; }
+.outline-item.shut { max-height: 0; border-block-width: 0; opacity: 0; transform: translateY(-4px); pointer-events: none; }
 .outline-item:hover { background: var(--ctl); color: var(--fg); }
+.outline-item:active { transform: scale(0.985); }
 .outline-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.outline-item.k-title { color: var(--fg); font-weight: 600; }
+.outline-item.k-title { font-weight: 500; }
 .outline-item.k-sub { padding-inline-start: calc(14px + 12px * var(--d, 1)); font-size: 0.96em; }
-.outline-item.k-sub::before { content: ''; position: absolute; inset-inline-start: 0; top: 50%; width: calc(2px + 12px * var(--d, 1)); height: 1.5px; margin-top: -0.75px; background: color-mix(in srgb, var(--fg) 16%, transparent); transition: background-color 0.2s; }
+.outline-item.k-sub::before { content: ''; position: absolute; inset-inline-start: 0; top: 50%; width: calc(2px + 12px * var(--d, 1)); height: 1.5px; margin-top: -0.75px; background: color-mix(in srgb, var(--fg) 14%, transparent); transform-origin: var(--ol-tick-origin, right); transition: background-color 0.3s ease, transform 0.3s var(--ol-ease); }
+.ol-rail[dir='ltr'] { --ol-tick-origin: left; }
 .outline-item.par { color: var(--fg); }
-.outline-item.on { color: var(--fg); font-weight: 700; border-inline-start-color: var(--accent); }
+.outline-item.on { color: var(--fg); font-weight: 700; }
 .outline-item.k-sub.on { font-weight: 600; }
-.outline-item.k-sub.on::before { background: var(--accent); }
-.outline-item.ol-in { animation: olIn 0.18s ease-out; }
-@keyframes olIn { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
+.outline-item.k-sub.on::before { background: var(--accent); transform: scaleX(1.25); }
+@media (prefers-reduced-motion: reduce) { .ol-fill, .ol-mark, .outline-item, .outline-item::before { transition: none !important; } }
 .ol-empty { display: flex; flex-direction: column; gap: 4px; margin: auto 0; }
 .ol-empty .ol-e1 { color: var(--fg); font-weight: 600; }
 .ol-empty .ol-e2 { font-size: 11.5px; }
