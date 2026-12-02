@@ -1808,7 +1808,10 @@ button.fd-tok.btn:hover { background: color-mix(in srgb, var(--ai) 20%, transpar
 .fd-diff .fd-you span, .fd-you span { background: var(--accent); color: #fff; }
 
 /* settings › کاراکتر */
-.fd-chg { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; padding: 12px; }
+.fd-chg-box { container-type: inline-size; }
+/* six tiles in a row when there is room, otherwise two rows of three (labels never wrap) */
+.fd-chg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; padding: 12px; }
+@container (min-width: 640px) { .fd-chg { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
 .fd-ch { display: flex; flex-direction: column; align-items: center; gap: 6px; border: 0; border-radius: 14px; padding: 8px 6px; background: none; cursor: pointer; font: inherit; color: inherit; white-space: nowrap; }
 .fd-ch .pic { width: 84px; height: 84px; border-radius: 12px; background: var(--ctl-2); box-shadow: var(--sh); display: grid; place-items: center; overflow: hidden; position: relative; color: var(--ai); }
 .fd-ch .pic img { width: 78px; height: 78px; object-fit: contain; }

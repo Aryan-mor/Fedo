@@ -42,7 +42,7 @@ import CLAUDE_LOGO from './ai-logos/claude-color.svg?raw';
 import OPENAI_LOGO from './ai-logos/openai.svg?raw';
 import FEDORA_FACE from './chars/fedora-face.webp?url';
 import FEDORA_FULL from './chars/fedora-full.webp?url';
-// characters from games, films and series (Mikasa, 2B): bundled with the app, the folder is in the repository
+// characters from games, films and series (2B, 9S, Motoko): bundled with the app, the folder is in the repository
 const PERSONAL = import.meta.glob('./chars/personal/*.webp', { eager: true, query: '?url', import: 'default' });
 
 // ---------- name and icon ----------
@@ -78,8 +78,9 @@ const set = () => C.settings();
 const pc = (n) => PERSONAL['./chars/personal/' + n + '.webp'];
 export const CHARS = [
   { id: 'fedora', get name() { return tr('ai.defaultName'); }, face: FEDORA_FACE, full: FEDORA_FULL },
-  pc('mikasa-face') ? { id: 'mikasa', get name() { return tr('ai.char.mikasa'); }, face: pc('mikasa-face'), full: pc('mikasa-full') || pc('mikasa-face') } : null,
   pc('2b-face') ? { id: '2b', name: '2B', face: pc('2b-face'), full: pc('2b-full') || pc('2b-face') } : null,
+  pc('9s-face') ? { id: '9s', name: '9S', face: pc('9s-face'), full: pc('9s-full') || pc('9s-face') } : null,
+  pc('motoko-face') ? { id: 'motoko', get name() { return tr('ai.char.motoko'); }, face: pc('motoko-face'), full: pc('motoko-full') || pc('motoko-face') } : null,
 ].filter(Boolean);
 /** the chosen character; { id: 'plain' } is the simple icon (earlier versions: a picked or uploaded icon) */
 export function charOf(st = set()) {
@@ -553,6 +554,14 @@ function card(cls, label, t, range, onEsc) {
   document.body.classList.add('fd-open');
   // a card for the whole document hangs under its button; one for a selection follows the text
   const place = () => {
+    if (range.pin) {
+      const w = box.offsetWidth, h = box.offsetHeight;
+      const left = langDir() === 'rtl' ? range.pin.right - w : range.pin.left;
+      box.style.top = Math.max(10, Math.min(range.pin.top, innerHeight - h - 10)) + 'px';
+      box.style.left = Math.max(10, Math.min(left, innerWidth - w - 10)) + 'px';
+      box.style.right = 'auto';
+      return;
+    }
     if (!range.anchor) { placeUnder(box, view, range.from, range.to); return; }
     const r = range.anchor.getBoundingClientRect();
     const w = box.offsetWidth;
@@ -630,8 +639,11 @@ function scopeSeg(t, which, anchor) {
     onclick: () => {
       if (dis || k === which) return;
       const a = anchor || document.getElementById('btn-fedora');
+      // switching scope keeps the menu where it is (its anchor, e.g. the selection toolbar, may be gone by now)
+      const r = openCard && openCard.box ? openCard.box.getBoundingClientRect() : null;
+      const pin = r ? { top: r.top, left: r.left, right: r.right } : null;
       closeFedora();
-      if (k === 'sel') openFedora(t, a, { atButton: true }); else openDocFedora(t, a);
+      if (k === 'sel') openFedora(t, a, { atButton: true, pin }); else openDocFedora(t, a, { pin });
     } }, label, extra || null);
   return [
     el('div', { class: 'fd-scope', role: 'radiogroup', 'aria-label': tr('ai.scope.aria', { name: aiName() }) },
@@ -657,7 +669,7 @@ export async function openFedora(t, anchor = null, opts = {}) {
   if (range.code) { C.toast(tr('ai.toast.noCode', { name: aiName() }), 'info'); return; }
   const info = await C.api.aiKeyInfo(cfgOf()).catch(() => ({ has: false }));
   // opened from the top button, the menu sits under it; the work itself still happens at the selection
-  const c = card('fd-menu', aiName(), t, opts.atButton && anchor ? { ...range, anchor } : range);
+  const c = card('fd-menu', aiName(), t, opts.pin ? { ...range, pin: opts.pin } : opts.atButton && anchor ? { ...range, anchor } : range);
   c.anchor = anchor;
   if (anchor) anchor.classList.add('open');
 
@@ -1733,7 +1745,7 @@ export function settingsSection(h) {
       }))) : null;
     return [
       label(tr('settings.ai.char.label')),
-      el('div', { class: 'grp set-free' }, tiles),
+      el('div', { class: 'grp set-free fd-chg-box' }, tiles),
       isOwn ? el('div', { class: 'grp set-free fd-slots' },
         slot('aiCharFace', tr('settings.ai.char.face'), tr('settings.ai.char.faceHint'), 256, false),
         slot('aiCharFull', tr('settings.ai.char.full'), tr('settings.ai.char.fullHint'), 384, true)) : null,
@@ -1795,12 +1807,12 @@ const segRow = (opts, get, setv, label) => {
   return box;
 };
 
-export async function openDocFedora(t, anchor) {
+export async function openDocFedora(t, anchor, opts = {}) {
   if (!t || !t.crepe || !aiOn()) return;
   if (openCard && openCard.anchor === anchor) { closeFedora(); return; }
   if (t.mode === 'source') { C.toast(tr('ai.toast.noSource', { name: aiName() }), 'info'); return; }
   const view = getView(t.crepe);
-  const range = { from: 0, to: view.state.doc.content.size, doc: true, anchor };
+  const range = { from: 0, to: view.state.doc.content.size, doc: true, anchor, pin: opts.pin || null };
   const info = await C.api.aiKeyInfo(cfgOf()).catch(() => ({ has: false }));
   const c = card('fd-menu fd-docmenu', tr('ai.doc.menuLabel', { name: aiName() }), t, range);
   c.anchor = anchor;

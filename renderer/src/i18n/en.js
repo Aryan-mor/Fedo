@@ -27,7 +27,7 @@ export default {
   'ai.built.tone': 'Change tone',
   'ai.built.translate': 'Translate',
   'ai.char.manage': 'Character and name settings…',
-  'ai.char.mikasa': 'Mikasa',
+  'ai.char.motoko': 'Motoko',
   'ai.char.onlyLookChanges': 'Only look and name change',
   'ai.char.own': 'My own character',
   'ai.char.switchLabel': 'Quick character switch',

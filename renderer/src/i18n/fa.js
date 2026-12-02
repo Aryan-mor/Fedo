@@ -27,7 +27,7 @@ export default {
   'ai.built.tone': 'تغییر لحن',
   'ai.built.translate': 'ترجمه',
   'ai.char.manage': 'تنظیمات کاراکتر و نام…',
-  'ai.char.mikasa': 'میکاسا',
+  'ai.char.motoko': 'موتوکو',
   'ai.char.onlyLookChanges': 'فقط ظاهر و نام عوض می‌شود',
   'ai.char.own': 'کاراکتر خودم',
   'ai.char.switchLabel': 'تعویض سریع کاراکتر',

@@ -44,6 +44,9 @@ function targetWindow() {
 }
 
 // ---------- single instance: every file opens as a tab in an existing window ----------
+// Windows: Chromium's own occlusion check can decide a window that is being moved by code (a tab torn off and
+// following the pointer) is hidden and stop painting it, which leaves it white. Fedo's windows are few; skip the check.
+if (process.platform === 'win32') app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
   app.quit();
@@ -114,6 +117,8 @@ function createWindow(opts = {}) {
       contextIsolation: true,
       nodeIntegration: false,
       spellcheck: true,
+      // a window torn off by dragging is never the focused one while it opens: don't let Chromium hold back its painting
+      backgroundThrottling: !opts.inactive,
     },
   });
   const st = { win, ready: false, pending: [], payload: opts.payload || null, role, forceClose: false };
@@ -122,8 +127,18 @@ function createWindow(opts = {}) {
   lastFocusedId = win.id;
   win.on('focus', () => { lastFocusedId = win.id; });
   if (opts.alwaysOnTop) win.setAlwaysOnTop(true, 'floating');
-  if (opts.inactive) win.showInactive();
-  else {
+  if (opts.inactive) {
+    // shown (without taking focus) once its first frame is ready, so it never appears as an empty white box
+    let shown = false;
+    st.reveal = () => {
+      if (shown || win.isDestroyed()) return;
+      shown = true;
+      win.showInactive();
+      win.webContents.invalidate();
+    };
+    win.once('ready-to-show', st.reveal);
+    setTimeout(st.reveal, 700);
+  } else {
     let shown = false;
     st.reveal = () => {
       if (shown || win.isDestroyed()) return;
@@ -474,7 +489,14 @@ ipcMain.on('tab:drag-end', (_e, sx, sy) => {
   const st = windows.get(d.winId);
   if (!st || st.win.isDestroyed()) return;
   const target = d.hoverId && d.accept ? windows.get(d.hoverId) : null;
-  if (!target) { st.win.focus(); return; }
+  if (!target) {
+    if (st.reveal) st.reveal();
+    if (!st.win.isVisible()) st.win.show();
+    st.win.webContents.setBackgroundThrottling(true);
+    st.win.focus();
+    st.win.webContents.invalidate();
+    return;
+  }
   const b = target.win.getContentBounds();
   const at = { x: sx - b.x, y: sy - b.y };
   if (d.spawned && !st.booted) {
