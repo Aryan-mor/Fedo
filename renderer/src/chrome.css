@@ -118,23 +118,45 @@ html[dir='ltr'] #statusbar { flex-direction: row-reverse; }
 .tree-tools { display: flex; flex: none; }
 .tree-tools .icon-btn { width: 28px; height: 28px; color: var(--muted); }
 .tree-tools .icon-btn svg { width: 15px; height: 15px; }
-.tree-item, .outline-item {
+.tree-item {
   display: flex; align-items: center; gap: 8px; min-height: 34px; padding-inline: 10px; border-radius: 10px; cursor: pointer;
   white-space: nowrap; overflow: hidden; flex: none;
 }
-.tree-item:hover, .outline-item:hover, .recent-item:hover { background: var(--ctl); }
+.tree-item:hover, .recent-item:hover { background: var(--ctl); }
 .tree-item.current, .recent-item.current { background: var(--sel); color: var(--accent); font-weight: 600; }
 .tree-item svg { width: 18px; height: 18px; flex: none; color: var(--muted); }
 .tree-item.current svg { color: inherit; }
 .tree-item span { overflow: hidden; text-overflow: ellipsis; unicode-bidi: isolate; }
 .tree-children { padding-inline-start: 14px; display: flex; flex-direction: column; gap: 2px; }
 .tree-dir.collapsed + .tree-children { display: none; }
-.outline-item { display: block; line-height: 34px; text-overflow: ellipsis; unicode-bidi: isolate; text-align: start; }
-.outline-item[data-l='1'] { font-weight: 600; }
-.outline-item[data-l='2'] { padding-inline-start: 20px; }
-.outline-item[data-l='3'] { padding-inline-start: 32px; }
-.outline-item[data-l='4'] { padding-inline-start: 44px; }
-.outline-item[data-l='5'], .outline-item[data-l='6'] { padding-inline-start: 56px; color: var(--muted); }
+.side-hd-tools { display: flex; align-items: center; gap: 2px; }
+.side-hd .side-hide.on { background: var(--ctl); color: var(--fg); }
+/* outline: a rail with the section in view marked; subheadings hang off it with a short tick */
+.ol-rail { display: flex; flex-direction: column; flex: none; margin-inline-start: 6px; padding-block: 2px; border-inline-start: 2px solid color-mix(in srgb, var(--fg) 16%, transparent); }
+.outline-item {
+  position: relative; flex: none; width: calc(100% + 2px); box-sizing: border-box; margin-inline-start: -2px;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+  padding-block: 0; padding-inline: 12px 8px; border: 0; border-block: 5px solid transparent; border-inline-start: 2px solid transparent;
+  border-start-end-radius: 8px; border-end-end-radius: 8px; background: none; font: inherit; line-height: 1.65; text-align: start; white-space: normal;
+  color: var(--muted); cursor: pointer; transition: color 0.15s, background-color 0.15s, border-color 0.2s;
+}
+.outline-item > span { unicode-bidi: isolate; }
+.outline-item[hidden] { display: none; }
+.outline-item:hover { background: var(--ctl); color: var(--fg); }
+.outline-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.outline-item.k-title { color: var(--fg); font-weight: 600; }
+.outline-item.k-sub { padding-inline-start: calc(14px + 12px * var(--d, 1)); font-size: 0.96em; }
+.outline-item.k-sub::before { content: ''; position: absolute; inset-inline-start: 0; top: 50%; width: calc(2px + 12px * var(--d, 1)); height: 1.5px; margin-top: -0.75px; background: color-mix(in srgb, var(--fg) 16%, transparent); transition: background-color 0.2s; }
+.outline-item.par { color: var(--fg); }
+.outline-item.on { color: var(--fg); font-weight: 700; border-inline-start-color: var(--accent); }
+.outline-item.k-sub.on { font-weight: 600; }
+.outline-item.k-sub.on::before { background: var(--accent); }
+.outline-item.ol-in { animation: olIn 0.18s ease-out; }
+@keyframes olIn { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
+.ol-empty { display: flex; flex-direction: column; gap: 4px; margin: auto 0; }
+.ol-empty .ol-e1 { color: var(--fg); font-weight: 600; }
+.ol-empty .ol-e2 { font-size: 11.5px; }
+.ol-empty kbd { font-family: var(--font-code, monospace); background: var(--ctl); border-radius: 5px; padding: 0 5px; margin-inline: 3px; }
 .recent-item { padding: 7px 10px; border-radius: 10px; cursor: pointer; display: grid; gap: 1px; flex: none; }
 .recent-item .rn { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; unicode-bidi: isolate; text-align: start; }
 .recent-item .rp { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: ltr; text-align: right; }

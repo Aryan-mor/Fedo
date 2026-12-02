@@ -568,7 +568,7 @@ export function headingsFromView(crepe) {
   const view = getView(crepe);
   const out = [];
   view.state.doc.descendants((node, pos) => {
-    if (node.type.name === 'heading') out.push({ level: node.attrs.level, text: node.textContent, pos });
+    if (node.type.name === 'heading') out.push({ level: node.attrs.level, text: node.textContent, pos, dom: view.nodeDOM(pos) });
     return node.type.name !== 'heading';
   });
   return out;

@@ -120,7 +120,7 @@ const DEFAULTS = {
   textFont: '', headFont: '', uiFont: '', zoom: 1, positions: {},
   theme: 'light', uiLang: 'fa', baseDir: 'rtl', dirMode: 'auto', fontSize: 17, pageWidth: 860, lineHeight: 1.95,
   autosave: false, snapshotMinutes: 5, restoreSession: true, recent: [],
-  sidebar: true, sideView: 'files', sideOutline: true, sideFiles: true, sideSplit: 0.42, folder: null, spellcheck: false, locked: [], logo: '08', verticalTabs: false,
+  sidebar: true, sideView: 'files', sideOutline: true, sideFiles: true, sideSplit: 0.42, outlineAll: false, folder: null, spellcheck: false, locked: [], logo: '08', verticalTabs: false,
   autoPair: true, pasteLink: true, plainAfterPaste: true, defaultExt: 'md',
   userDefaults: null,
   extColor: true, lastColor: { color: '#D93A3A', bg: null }, extImage: true,
@@ -168,11 +168,15 @@ function buildLayout() {
       el('button', { class: 'icon-btn', id: 'btn-copyall', title: tr('toolbar.copyAll'), html: ICON.copy, onclick: () => copyWholeDoc() })));
 
   // the sidebar has two parts, each shown or hidden on its own: the outline on top, files and recent below
-  const sideHead = (label, hideLabel, key) => el('div', { class: 'side-hd' }, el('span', {}, label),
-    el('button', { class: 'icon-btn side-hide', title: hideLabel, 'aria-label': hideLabel, html: ICON.eyeOff, onclick: () => setSidePart(key, false) }));
+  const sideHead = (label, hideLabel, key, extra = null) => el('div', { class: 'side-hd' }, el('span', {}, label),
+    el('span', { class: 'side-hd-tools' }, extra,
+      el('button', { class: 'icon-btn side-hide', title: hideLabel, 'aria-label': hideLabel, html: ICON.eyeOff, onclick: () => setSidePart(key, false) })));
+  const olOpts = el('button', { class: 'icon-btn side-hide', title: tr('sidebar.outlineOptions'), 'aria-label': tr('sidebar.outlineOptions'), 'aria-haspopup': 'menu',
+    html: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="6" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="18" cy="12" r="1.5"/></svg>' });
+  olOpts.addEventListener('click', () => outlineOptions(olOpts));
   const sidebar = el('div', { id: 'sidebar' },
     el('section', { class: 'side-part', id: 'side-outline', 'aria-label': tr('sidebar.outline') },
-      sideHead(tr('sidebar.outline'), tr('sidebar.hideOutline'), 'sideOutline'),
+      sideHead(tr('sidebar.outline'), tr('sidebar.hideOutline'), 'sideOutline', olOpts),
       el('div', { class: 'side-body', id: 'outline-body' })),
     el('div', { id: 'side-split', role: 'separator', 'aria-orientation': 'horizontal', 'aria-label': tr('sidebar.splitLabel'), tabindex: '0' }, el('i')),
     el('section', { class: 'side-part', id: 'side-files', 'aria-label': tr('sidebar.filesRecent') },
@@ -309,7 +313,7 @@ function applyTabDir(t) {
     if (a === 'auto') n.removeAttribute('data-align'); else n.setAttribute('data-align', a);
   }
   if (t.crepe) setForcedDir(t.crepe, a);
-  if (t === active()) paintDirSeg(t);
+  if (t === active()) { paintDirSeg(t); scheduleOutline(); }
 }
 function setTabDir(t, align) {
   t.align = DIR_MODES.includes(align) ? align : null;
@@ -2455,7 +2459,9 @@ function checkNarrow() {
   const w = document.body.classList.contains('split-on') && ed2 ? Math.min(ed.clientWidth, ed2.clientWidth) : ed.clientWidth;
   document.body.classList.toggle('narrow-page', w < 760);
 }
-window.addEventListener('resize', () => { applyCompact(); applySplit(); });
+window.addEventListener('resize', () => { applyCompact(); applySplit(); updateOutlineActive(false); });
+document.addEventListener('scroll', (e) => onOutlineScroll(e), true);
+document.addEventListener('scrollend', (e) => onOutlineScrollEnd(e), true);
 document.addEventListener('mousedown', (e) => {
   const sb = $('#statusbar');
   if (sb && sb.classList.contains('open') && !e.target.closest('#st-extra, #st-more, .menu, .popover, .size-panel, .zoom-panel')) sb.classList.remove('open');
@@ -2560,25 +2566,144 @@ function highlightTreeCurrent() {
 
 let outlineT = null;
 function scheduleOutline() { clearTimeout(outlineT); outlineT = setTimeout(renderOutline, 350); }
+/**
+ * The outline follows the reading position (like an "On this page" list):
+ * the heading of the section in view is marked on the rail, and only the subheadings of that section are open
+ * (unless "keep all subheadings open" is on). A single H1 at the top is the document's title; the shallowest
+ * level after it is the main level, anything deeper hangs off the rail with a short tick.
+ */
+const outline = { tab: null, items: [], rows: [], active: -1, lock: 0, raf: 0 };
+const outlineScroller = (t) => t.pane; // the page scrolls in both modes (the source editor grows to its full height)
+function outlineModel(items) {
+  const one = items.filter((h) => h.level === 1).length === 1;
+  const title = items.length > 1 && items[0].level === 1 && one ? 0 : -1;
+  const rest = items.filter((_, i) => i !== title);
+  const main = rest.length ? Math.min(...rest.map((h) => h.level)) : 1;
+  let lastMain = -1;
+  return items.map((h, i) => {
+    if (i === title) return { ...h, kind: 'title', parent: -1, depth: 0 };
+    if (h.level <= main || lastMain < 0) { lastMain = i; return { ...h, kind: 'main', parent: -1, depth: 0 }; }
+    return { ...h, kind: 'sub', parent: lastMain, depth: Math.min(4, h.level - items[lastMain].level) };
+  });
+}
+function outlineListDir(t, items) {
+  const a = tabAlign(t);
+  if (a !== 'auto') return a;
+  let l = 0, r = 0;
+  for (const h of items) { const d = dirOfText(h.text || ''); if (d === 'ltr') l++; else if (d === 'rtl') r++; }
+  return l > r ? 'ltr' : r > l ? 'rtl' : langDir();
+}
 function renderOutline() {
   if (!outlineShown()) return;
   const body = $('#outline-body');
   const t = active();
   body.innerHTML = '';
+  outline.tab = t; outline.items = []; outline.rows = []; outline.active = -1;
   if (!t) return;
-  const items = t.mode === 'source' ? sourceHeadings(t.cm.state.doc.toString()) : headingsFromView(t.crepe);
-  if (!items.length) { body.append(el('div', { class: 'side-empty' }, tr('sidebar.noOutline'))); return; }
-  for (const h of items) {
-    const it = el('div', { class: 'outline-item', 'data-l': h.level, dir: bidi(h.text) }, h.text || '…');
-    it.addEventListener('click', () => {
-      if (t.mode === 'source') {
-        const line = t.cm.state.doc.line(h.line + 1);
-        t.cm.dispatch({ selection: { anchor: line.from }, scrollIntoView: true });
-        t.cm.focus();
-      } else jumpTo(t.crepe, h.pos);
-    });
-    body.append(it);
+  const raw = t.mode === 'source' ? sourceHeadings(t.cm.state.doc.toString()) : headingsFromView(t.crepe);
+  if (!raw.length) {
+    body.append(el('div', { class: 'side-empty ol-empty' }, el('div', { class: 'ol-e1' }, tr('sidebar.noOutline')),
+      el('div', { class: 'ol-e2' }, tr('sidebar.noOutlineHint1'), el('kbd', { dir: 'ltr' }, '#'), tr('sidebar.noOutlineHint2'))));
+    return;
   }
+  const items = outlineModel(raw);
+  const rail = el('nav', { class: 'ol-rail', dir: outlineListDir(t, items), 'aria-label': tr('sidebar.outline') });
+  items.forEach((h, i) => {
+    const row = el('button', { type: 'button', class: 'outline-item k-' + h.kind, 'data-l': h.level, style: h.kind === 'sub' ? `--d:${h.depth}` : null, title: h.text || null },
+      el('span', { dir: bidi(h.text) }, h.text || '…'));
+    row.addEventListener('click', () => outlineGo(t, i));
+    rail.append(row);
+    outline.rows.push(row);
+  });
+  outline.items = items;
+  body.append(rail);
+  updateOutlineActive(true);
+}
+/** top of heading i relative to the top of the visible scroll area (px); null when it can't be measured */
+function outlineTop(t, h, sc) {
+  const top = sc.getBoundingClientRect().top;
+  if (t.mode === 'source') {
+    if (!t.cm || h.line == null || h.line >= t.cm.state.doc.lines) return null;
+    return t.cm.lineBlockAt(t.cm.state.doc.line(h.line + 1).from).top + t.cm.documentTop - top;
+  }
+  if (!h.dom || !h.dom.isConnected) return null;
+  return h.dom.getBoundingClientRect().top - top;
+}
+function outlineActiveIndex(t) {
+  const sc = outlineScroller(t);
+  if (!sc || !outline.items.length) return -1;
+  if (sc.scrollTop <= 2) return 0; // at the very top, the first heading
+  if (sc.scrollTop > 0 && sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 4) return outline.items.length - 1; // at the very end, the last heading
+  const line = Math.min(80, sc.clientHeight * 0.25);
+  let a = 0;
+  for (let i = 0; i < outline.items.length; i++) {
+    const y = outlineTop(t, outline.items[i], sc);
+    if (y == null) { if (t.mode !== 'source') { scheduleOutline(); break; } continue; }
+    if (y <= line) a = i; else break;
+  }
+  return a;
+}
+function updateOutlineActive(force) {
+  const t = outline.tab;
+  if (!t || t !== active() || !outline.rows.length) return;
+  const a = Date.now() < outline.lock ? outline.active : outlineActiveIndex(t);
+  if (a === outline.active && !force) return;
+  outline.active = a;
+  paintOutline();
+}
+function paintOutline() {
+  const { items, rows } = outline;
+  const a = outline.active;
+  const cur = items[a];
+  const openMain = !cur ? -1 : cur.kind === 'sub' ? cur.parent : cur.kind === 'main' ? a : -1;
+  const all = !!settings.outlineAll;
+  items.forEach((h, i) => {
+    const row = rows[i];
+    const show = h.kind !== 'sub' || all || h.parent === openMain;
+    if (row.hidden === show) { row.hidden = !show; if (show) { row.classList.remove('ol-in'); void row.offsetWidth; row.classList.add('ol-in'); } }
+    row.classList.toggle('on', i === a);
+    row.classList.toggle('par', !!cur && cur.kind === 'sub' && i === cur.parent);
+    if (i === a) row.setAttribute('aria-current', 'location'); else row.removeAttribute('aria-current');
+  });
+  // keep the marked row in view inside the list
+  const row = rows[a], box = $('#outline-body');
+  if (row && box && !row.hidden) {
+    const r = row.getBoundingClientRect(), b = box.getBoundingClientRect();
+    if (r.top < b.top + 6) box.scrollTop -= b.top + 6 - r.top;
+    else if (r.bottom > b.bottom - 6) box.scrollTop += r.bottom - (b.bottom - 6);
+  }
+}
+/** a click scrolls the document to the heading; the caret stays where it was */
+function outlineGo(t, i) {
+  const h = outline.items[i];
+  const sc = outlineScroller(t);
+  if (!h || !sc) return;
+  const y = outlineTop(t, h, sc);
+  if (y == null) { if (t.mode !== 'source') jumpTo(t.crepe, h.pos); return; }
+  outline.lock = Date.now() + 1500;
+  outline.active = i;
+  paintOutline();
+  sc.scrollTo({ top: Math.max(0, sc.scrollTop + y - 24), behavior: 'smooth' });
+}
+function outlineOptions(btn) {
+  const r = btn.getBoundingClientRect();
+  btn.classList.add('on');
+  showMenu([
+    { label: tr('sidebar.outlineAllOpen'), switch: () => !!settings.outlineAll, run: () => { updateSettings({ outlineAll: !settings.outlineAll }); paintOutline(); } },
+    { note: tr('sidebar.outlineAllNote') },
+  ], langDir() === 'rtl' ? r.right : r.left, r.bottom + 4, () => btn.classList.remove('on'));
+}
+// one listener for every editor: scroll events don't bubble, so catch them on the way down
+function onOutlineScroll(e) {
+  const t = outline.tab;
+  if (!t || !outline.rows.length || e.target !== outlineScroller(t)) return;
+  if (outline.raf) return;
+  outline.raf = requestAnimationFrame(() => { outline.raf = 0; updateOutlineActive(false); });
+}
+function onOutlineScrollEnd(e) {
+  const t = outline.tab;
+  if (!t || e.target !== outlineScroller(t) || !outline.lock) return;
+  outline.lock = 0;
 }
 
 // ======================================================================
