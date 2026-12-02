@@ -418,8 +418,16 @@ function windowAt(pt, exceptId) {
 }
 function setHover(id, p) {
   const st = windows.get(id);
-  if (st && !st.win.isDestroyed()) st.win.webContents.send('tab-drag-hover', p);
+  if (st && !st.win.isDestroyed()) st.win.webContents.send('tab-drag-hover', p ? { ...p, names: drag ? drag.names : null } : p);
 }
+/** over another window's tab bar the dragged window gets out of the way, so the tab can be seen landing there */
+function fadeDragged(d, hidden) {
+  const st = d && windows.get(d.winId);
+  if (!st || st.win.isDestroyed() || d.faded === hidden) return;
+  d.faded = hidden;
+  try { st.win.setOpacity(hidden ? 0 : 1); } catch { /* not supported here */ }
+}
+const nameOf = (p) => (p && (p.title || (p.path ? path.basename(p.path) : ''))) || '';
 // The dragged window follows the pointer by itself (the cursor position is polled), because the window
 // that started the drag can lose the pointer as soon as a new window appears. Whichever window then sees the
 // button go up (the new window sits under the pointer) reports the end of the drag.
@@ -446,7 +454,7 @@ function dragMoveTo(sx, sy) {
   st.win.setPosition(Math.round(sx - drag.offX), Math.round(sy - drag.offY));
   const target = windowAt({ x: sx, y: sy }, drag.winId);
   const id = target ? target.win.id : null;
-  if (drag.hoverId && drag.hoverId !== id) { setHover(drag.hoverId, null); drag.accept = false; }
+  if (drag.hoverId && drag.hoverId !== id) { setHover(drag.hoverId, null); drag.accept = false; fadeDragged(drag, false); }
   drag.hoverId = id;
   if (target) { const b = target.win.getContentBounds(); setHover(id, { x: sx - b.x, y: sy - b.y }); }
 }
@@ -460,7 +468,7 @@ ipcMain.handle('tab:drag-detach', (e, payload, o = {}) => {
   const area = screen.getDisplayNearestPoint(pt).workArea;
   const x = Math.round(pt.x - offX), y = Math.max(area.y, Math.round(pt.y - offY));
   const win = createWindow({ payload, x, y, width, height, inactive: true });
-  startDrag({ winId: win.id, offX, offY, spawned: true, payload, hoverId: null, accept: false });
+  startDrag({ winId: win.id, offX, offY, spawned: true, payload, hoverId: null, accept: false, names: (payload || []).map(nameOf) });
   return true;
 });
 ipcMain.on('tab:drag-self', (e, pt) => {
@@ -472,12 +480,12 @@ ipcMain.on('tab:drag-self', (e, pt) => {
     w.unmaximize();
     offX = Math.round(offX * (w.getBounds().width / before));
   }
-  startDrag({ winId: w.id, offX, offY, spawned: false, payload: null, hoverId: null, accept: false });
+  startDrag({ winId: w.id, offX, offY, spawned: false, payload: null, hoverId: null, accept: false, names: Array.isArray(pt.names) ? pt.names.map(String) : null });
 });
 ipcMain.on('tab:drag-move', (_e, sx, sy) => dragMoveTo(sx, sy));
 ipcMain.on('tab:hover-accept', (e, ok) => {
   const w = W(e);
-  if (drag && w && w.id === drag.hoverId) drag.accept = !!ok;
+  if (drag && w && w.id === drag.hoverId) { drag.accept = !!ok; fadeDragged(drag, !!ok); }
 });
 ipcMain.on('tab:drag-end', (_e, sx, sy) => {
   const d = drag;
@@ -490,6 +498,7 @@ ipcMain.on('tab:drag-end', (_e, sx, sy) => {
   if (!st || st.win.isDestroyed()) return;
   const target = d.hoverId && d.accept ? windows.get(d.hoverId) : null;
   if (!target) {
+    fadeDragged(d, false);
     if (st.reveal) st.reveal();
     if (!st.win.isVisible()) st.win.show();
     st.win.webContents.setBackgroundThrottling(true);

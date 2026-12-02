@@ -81,6 +81,8 @@ html[dir='ltr'] #statusbar { flex-direction: row-reverse; }
 .tgroup .g-name:empty { display: none; }
 .tgroup .g-count { color: var(--muted); font-weight: 500; font-size: 12px; }
 .tab.grouped::after { content: ''; position: absolute; inset-inline: 14px; bottom: 2px; height: 2px; border-radius: 2px; background: var(--g); }
+.tab.drop-ghost { opacity: 0.85; outline: 1.5px dashed color-mix(in srgb, var(--accent) 70%, transparent); outline-offset: -1.5px; pointer-events: none; animation: dropGhostIn 0.16s ease-out; }
+@keyframes dropGhostIn { from { opacity: 0; transform: scale(0.94); } to { opacity: 0.85; transform: none; } }
 .tgroup.drag-over, .vgroup.drag-over { outline: 2px solid var(--accent); outline-offset: -2px; }
 
 /* ---------- main area ---------- */

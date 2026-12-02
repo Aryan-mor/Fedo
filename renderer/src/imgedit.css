@@ -90,7 +90,7 @@
 
 .ie-csep { width: 1px; height: 18px; background: var(--line); margin: 0 4px; flex: none; }
 
-/* tapered thickness slider: thin at the start (right), thick at the end (left) */
+/* tapered thickness slider: thin at the start, thick at the end (start = right in Persian, left in English) */
 .ie-wedge { position: relative; width: 190px; height: 34px; flex: none; direction: ltr; }
 .ie-wedge svg { position: absolute; inset: 0; width: 190px; height: 34px; }
 .ie-wedge svg path { fill: color-mix(in srgb, var(--fg) 9%, transparent); }

@@ -884,7 +884,7 @@ let dragState = null;
 /** where a dragged tab would land among the tabs of this window, for a point in window coordinates */
 function dropSlot(x, y) {
   const vertical = vertTabsOn();
-  const nodes = [...document.querySelectorAll(vertical ? '#vtabs-list .tab' : '#tabs .tab')];
+  const nodes = [...document.querySelectorAll(vertical ? '#vtabs-list .tab:not(.drop-ghost)' : '#tabs .tab:not(.drop-ghost)')];
   if (!nodes.length) return { index: tabs.length };
   const rtl = getComputedStyle($(vertical ? '#vtabs-list' : '#tabs')).direction === 'rtl';
   for (const n of nodes) {
@@ -896,6 +896,7 @@ function dropSlot(x, y) {
   return { index: tabs.findIndex((t) => t.id === Number(last.dataset.id)) + 1, node: last, after: true };
 }
 function clearDropMarks() {
+  clearDropGhost();
   document.querySelectorAll('.tab.drag-over, .tab.drag-over-after, .tgroup.drag-over, .vgroup.drag-over').forEach((n) => n.classList.remove('drag-over', 'drag-over-after'));
 }
 function markSlot(slot) {
@@ -929,7 +930,7 @@ async function tearOff(e) {
   } else {
     // the only tab: the whole window moves with it
     windowDrag = true;
-    api.dragSelf({ x: e.clientX, y: e.clientY });
+    api.dragSelf({ x: e.clientX, y: e.clientY, names: tabs.map((x) => tabTitle(x)) });
   }
 }
 // A window is following the pointer (this one, or one torn off from here). Whichever window gets the
@@ -1038,6 +1039,22 @@ window.addEventListener('pointercancel', endTabDrag);
 // when the torn-off window takes the pointer over, this window just tidies up
 document.addEventListener('lostpointercapture', (e) => { if (dragState && dragState.started && dragState.mode !== 'reorder') endTabDrag(e); }, true);
 // another window's tab is being dragged over this one: show where it would land
+/** a tab from another window is over this tab bar: it shows up right where it would land (Chrome-style) */
+let dropGhost = null;
+function clearDropGhost() { if (dropGhost) { dropGhost.remove(); dropGhost = null; } }
+function showDropGhost(slot, names) {
+  const vertical = vertTabsOn();
+  const box = $(vertical ? '#vtabs-list' : '#tabs');
+  if (!box) return;
+  const label = ((names && names[0]) || tr('doc.untitled')) + (names && names.length > 1 ? ` +${fa(names.length - 1)}` : '');
+  if (!dropGhost) {
+    dropGhost = el('div', { class: 'tab active drop-ghost', 'aria-hidden': 'true' }, el('span', { class: 't-title' }, ''));
+  }
+  const tt = dropGhost.querySelector('.t-title');
+  tt.textContent = label; tt.dir = bidi(label);
+  const ref = slot && slot.node ? (slot.after ? slot.node.nextSibling : slot.node) : null;
+  if (dropGhost.parentNode !== box || dropGhost.nextSibling !== ref) box.insertBefore(dropGhost, ref);
+}
 function onDragHover(p) {
   const on = !!p;
   let inStrip = false;
@@ -1046,7 +1063,11 @@ function onDragHover(p) {
     else inStrip = p.y >= 0 && p.y <= $('#topbar').getBoundingClientRect().bottom;
   }
   document.body.classList.toggle('tab-drop', inStrip);
-  if (inStrip) markSlot(dropSlot(p.x, p.y)); else clearDropMarks();
+  if (inStrip) {
+    const slot = dropSlot(p.x, p.y);
+    document.querySelectorAll('.tab.drag-over, .tab.drag-over-after').forEach((n) => n.classList.remove('drag-over', 'drag-over-after'));
+    showDropGhost(slot, p.names);
+  } else clearDropMarks();
   return inStrip;
 }
 function groupChip(g, vertical) {
