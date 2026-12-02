@@ -143,8 +143,8 @@ html[dir='ltr'] #statusbar { flex-direction: row-reverse; }
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; max-height: calc(3.3em + 10px);
   padding-block: 0; padding-inline: 12px 8px; border: 0; border-block: 5px solid transparent; border-inline-start: 2px solid transparent;
   border-start-end-radius: 8px; border-end-end-radius: 8px; background: none; font: inherit; line-height: 1.65; text-align: start; white-space: normal;
-  color: var(--muted); cursor: pointer;
-  transition: color 0.3s ease, background-color 0.15s, font-weight 0.3s, max-height 0.34s var(--ol-ease), border-width 0.34s var(--ol-ease), opacity 0.26s ease, transform 0.34s var(--ol-ease);
+  color: var(--muted); cursor: pointer; -webkit-text-stroke: 0 currentColor;
+  transition: color 0.3s ease, -webkit-text-stroke-width 0.3s ease, background-color 0.15s, max-height 0.34s var(--ol-ease), border-width 0.34s var(--ol-ease), opacity 0.26s ease, transform 0.34s var(--ol-ease);
 }
 .outline-item > span { unicode-bidi: isolate; }
 .outline-item.shut { max-height: 0; border-block-width: 0; opacity: 0; transform: translateY(-4px); pointer-events: none; }
@@ -156,8 +156,8 @@ html[dir='ltr'] #statusbar { flex-direction: row-reverse; }
 .outline-item.k-sub::before { content: ''; position: absolute; inset-inline-start: 0; top: 50%; width: calc(2px + 12px * var(--d, 1)); height: 1.5px; margin-top: -0.75px; background: color-mix(in srgb, var(--fg) 14%, transparent); transform-origin: var(--ol-tick-origin, right); transition: background-color 0.3s ease, transform 0.3s var(--ol-ease); }
 .ol-rail[dir='ltr'] { --ol-tick-origin: left; }
 .outline-item.par { color: var(--fg); }
-.outline-item.on { color: var(--fg); font-weight: 700; }
-.outline-item.k-sub.on { font-weight: 600; }
+/* the active row gets darker and a hairline stroke, never a heavier weight: bold text is wider and would re-wrap the line */
+.outline-item.on { color: var(--fg); -webkit-text-stroke: 0.4px currentColor; }
 .outline-item.k-sub.on::before { background: var(--accent); transform: scaleX(1.25); }
 @media (prefers-reduced-motion: reduce) { .ol-fill, .ol-mark, .outline-item, .outline-item::before { transition: none !important; } }
 .ol-empty { display: flex; flex-direction: column; gap: 4px; margin: auto 0; }
