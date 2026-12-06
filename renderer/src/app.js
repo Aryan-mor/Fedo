@@ -2027,6 +2027,7 @@ function saveModal(t, as) {
     inp.placeholder = tr('save.fileNamePlaceholder');
     const tail = el('span', { class: 'sv-tail', dir: 'ltr' });
     const nameBox = el('label', { class: 'sv-field', for: 'sv-name' }, inp, tail);
+    fieldDragSelect(nameBox, inp);
     // as in the design (both languages): «date and time» at the top right, the edit pencil at the top left
     const chips = el('div', { class: 'sv-chips', dir: 'rtl' });
     const names = el('div', { class: 'sv-names' });
@@ -2196,6 +2197,45 @@ function saveModal(t, as) {
     document.body.append(ov);
     paint();
     inp.focus(); inp.select();
+  });
+}
+/**
+ * The name input is only as wide as its text, inside a wider box that looks like the field. A press on the
+ * empty part of the box started a selection of the page instead: the input lost focus, the label got
+ * selected and typing did nothing. A press anywhere in the box now works on the input itself, and a drag
+ * from there selects its text (#37).
+ */
+function fieldDragSelect(box, inp) {
+  const ctx = document.createElement('canvas').getContext('2d');
+  const offsetAt = (x) => {
+    const r = inp.getBoundingClientRect();
+    const v = inp.value;
+    if (x <= r.left) return 0;
+    if (x >= r.right) return v.length;
+    const cs = getComputedStyle(inp);
+    ctx.font = cs.font;
+    const pad = parseFloat(cs.paddingLeft) || 0;
+    const target = x - r.left - pad + inp.scrollLeft;
+    let best = 0;
+    for (let i = 1; i <= v.length; i++) {
+      if (Math.abs(ctx.measureText(v.slice(0, i)).width - target) < Math.abs(ctx.measureText(v.slice(0, best)).width - target)) best = i;
+    }
+    return best;
+  };
+  box.addEventListener('mousedown', (e) => {
+    if (e.button !== 0 || e.target === inp || e.target.closest('button')) return;
+    e.preventDefault();
+    inp.focus();
+    const anchor = offsetAt(e.clientX);
+    if (e.shiftKey) { const a = inp.selectionDirection === 'backward' ? inp.selectionEnd : inp.selectionStart; inp.setSelectionRange(Math.min(a, anchor), Math.max(a, anchor)); }
+    else inp.setSelectionRange(anchor, anchor);
+    const move = (ev) => {
+      const f = offsetAt(ev.clientX);
+      inp.setSelectionRange(Math.min(anchor, f), Math.max(anchor, f), f < anchor ? 'backward' : 'forward');
+    };
+    const up = () => { window.removeEventListener('mousemove', move, true); window.removeEventListener('mouseup', up, true); inp.focus(); };
+    window.addEventListener('mousemove', move, true);
+    window.addEventListener('mouseup', up, true);
   });
 }
 async function askSavePath(t, as) {
@@ -4341,6 +4381,18 @@ async function restoreWindow(entry, drafts, claimed) {
   if (restoredDrafts) toast(tr('toast.draftsRestored', { n: fa(restoredDrafts) }));
   saveSession();
 }
+
+// In a text field, pressing on text that is already selected and moving starts a new selection, as in
+// Windows' own fields, instead of dragging the selected text away (#37, second video)
+document.addEventListener('mousedown', (e) => {
+  const f = e.target;
+  if (e.button !== 0 || e.shiftKey || e.detail !== 1 || !(f instanceof HTMLInputElement || f instanceof HTMLTextAreaElement)) return;
+  if (f.selectionStart == null || f.selectionStart === f.selectionEnd) return;
+  f.setSelectionRange(f.selectionEnd, f.selectionEnd);
+}, true);
+document.addEventListener('dragstart', (e) => {
+  if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) e.preventDefault();
+}, true);
 
 // ======================================================================
 // keyboard, drag & drop, paste
