@@ -2689,6 +2689,8 @@ function renderOutline() {
     const row = el('button', { type: 'button', class: 'outline-item k-' + h.kind, 'data-l': h.level, style: h.kind === 'sub' ? `--d:${h.depth}` : null, title: h.text || null },
       el('span', { dir: bidi(h.text) }, h.text || '…'));
     row.addEventListener('click', () => outlineGo(t, i));
+    // a mouse press doesn't focus the row: focusing a half-hidden row scrolled the list under the pointer
+    row.addEventListener('mousedown', (e) => { if (e.button === 0) e.preventDefault(); });
     rail.append(row);
     outline.rows.push(row);
   });
@@ -2705,7 +2707,9 @@ function renderOutline() {
   rail.addEventListener('transitionend', (e) => { if (e.target !== rail && e.propertyName === 'max-height' && outline.rail === rail) placeOutlineMarks(); });
   body.append(rail);
   rail.classList.add('ol-still'); // the first placement doesn't animate
+  outline.fresh = true;
   updateOutlineActive(true);
+  outline.fresh = false;
   requestAnimationFrame(() => requestAnimationFrame(() => rail.classList.remove('ol-still')));
 }
 /** top of heading i relative to the top of the visible scroll area (px); null when it can't be measured */
@@ -2748,7 +2752,9 @@ function updateOutlineActive(force) {
 /** the marker sits on the active row; the fill runs down the rail to the reading position */
 function placeOutlineMarks() {
   const { rows, rail, mark, fill } = outline;
-  const row = rows[outline.active];
+  let row = rows[outline.active];
+  // a heading inside a group that stays closed (the list is held still under the pointer): mark its group
+  if (row && row.classList.contains('shut')) { const h = outline.items[outline.active]; row = h && h.parent >= 0 ? rows[h.parent] : null; }
   if (!rail || !row) { if (mark) mark.style.opacity = '0'; if (fill) fill.style.height = '0px'; return; }
   const top = row.offsetTop, h = row.offsetHeight;
   mark.style.opacity = '1';
@@ -2771,12 +2777,18 @@ function paintOutline() {
   const cur = items[a];
   const openMain = !cur ? -1 : cur.kind === 'sub' ? cur.parent : cur.kind === 'main' ? a : -1;
   const all = !!settings.outlineAll;
+  // while the pointer is over the list, groups don't open or close: the rows would move under the mouse
+  // and the next click would land on another heading. The list settles once the pointer leaves it.
+  const frozen = !outline.fresh && outlineHovered(); // a list that was just built always gets its open/closed state
+  outline.pending = frozen;
   items.forEach((h, i) => {
     const row = rows[i];
-    const show = h.kind !== 'sub' || all || h.parent === openMain;
-    row.classList.toggle('shut', !show);
-    row.tabIndex = show ? 0 : -1;
-    if (show) row.removeAttribute('aria-hidden'); else row.setAttribute('aria-hidden', 'true');
+    if (!frozen) {
+      const show = h.kind !== 'sub' || all || h.parent === openMain;
+      row.classList.toggle('shut', !show);
+      row.tabIndex = show ? 0 : -1;
+      if (show) row.removeAttribute('aria-hidden'); else row.setAttribute('aria-hidden', 'true');
+    }
     row.classList.toggle('on', i === a);
     row.classList.toggle('par', !!cur && cur.kind === 'sub' && i === cur.parent);
     if (i === a) row.setAttribute('aria-current', 'location'); else row.removeAttribute('aria-current');
@@ -2786,11 +2798,22 @@ function paintOutline() {
   clearTimeout(outline.keepT);
   outline.keepT = setTimeout(() => {
     const row = rows[outline.active], box = $('#outline-body');
-    if (!row || !box) return;
+    if (!row || !box || outlineHovered()) return;
     const r = row.getBoundingClientRect(), b = box.getBoundingClientRect();
     if (r.top < b.top + 6) box.scrollBy({ top: r.top - b.top - 6, behavior: 'smooth' });
     else if (r.bottom > b.bottom - 6) box.scrollBy({ top: r.bottom - b.bottom + 6, behavior: 'smooth' });
   }, 300);
+}
+/** the pointer is over the outline list (see paintOutline) */
+function outlineHovered() {
+  const box = $('#outline-body');
+  if (!box) return false;
+  if (!box._nvHover) {
+    box._nvHover = true;
+    box.addEventListener('pointerleave', () => { if (outline.pending) paintOutline(); });
+    window.addEventListener('blur', () => { if (outline.pending) setTimeout(() => { if (!box.matches(':hover')) paintOutline(); }, 0); });
+  }
+  return box.matches(':hover');
 }
 /** a click scrolls the document to the heading; the caret stays where it was */
 function outlineGo(t, i) {
