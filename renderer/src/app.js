@@ -2777,14 +2777,17 @@ function paintOutline() {
   const cur = items[a];
   const openMain = !cur ? -1 : cur.kind === 'sub' ? cur.parent : cur.kind === 'main' ? a : -1;
   const all = !!settings.outlineAll;
-  // while the pointer is over the list, groups don't open or close: the rows would move under the mouse
-  // and the next click would land on another heading. The list settles once the pointer leaves it.
-  const frozen = !outline.fresh && outlineHovered(); // a list that was just built always gets its open/closed state
-  outline.pending = frozen;
+  // While the pointer is over the list, the row under it must not move (the next click would land on
+  // another heading). Only rows above the one under the pointer can move it, so only those wait: a clicked heading's
+  // sub-headings (below it) open at once, groups further down close at once, groups above it close
+  // when the pointer leaves the list.
+  const anchor = !outline.fresh && outlineHovered() && outline.hoverRow ? rows.indexOf(outline.hoverRow) : -1;
+  outline.pending = false;
   items.forEach((h, i) => {
     const row = rows[i];
-    if (!frozen) {
-      const show = h.kind !== 'sub' || all || h.parent === openMain;
+    const show = h.kind !== 'sub' || all || h.parent === openMain;
+    if (i < anchor) { if (show === row.classList.contains('shut')) outline.pending = true; }
+    else {
       row.classList.toggle('shut', !show);
       row.tabIndex = show ? 0 : -1;
       if (show) row.removeAttribute('aria-hidden'); else row.setAttribute('aria-hidden', 'true');
@@ -2810,7 +2813,8 @@ function outlineHovered() {
   if (!box) return false;
   if (!box._nvHover) {
     box._nvHover = true;
-    box.addEventListener('pointerleave', () => { if (outline.pending) paintOutline(); });
+    box.addEventListener('pointerleave', () => { outline.hoverRow = null; if (outline.pending) paintOutline(); });
+    box.addEventListener('pointerover', (e) => { const r = e.target.closest && e.target.closest('.outline-item'); if (r && !r.classList.contains('shut')) outline.hoverRow = r; });
     window.addEventListener('blur', () => { if (outline.pending) setTimeout(() => { if (!box.matches(':hover')) paintOutline(); }, 0); });
   }
   return box.matches(':hover');
