@@ -679,6 +679,7 @@ export default {
 
   // ---------- Images & Image Editor ----------
   'image.animatedGif': 'گیف متحرک',
+  'image.fileMissing': 'فایل این عکس پیدا نشد؛ شاید جابه‌جا یا پاک شده',
   'image.copy': 'کپی تصویر',
   'image.delete': 'حذف تصویر',
   'image.downloadAndEdit': 'دانلود و ویرایش تصویر',
@@ -833,8 +834,9 @@ export default {
   'save.fileName': 'نام فایل',
   'save.fileNamePlaceholder': 'نام فایل را بنویسید…',
   'save.folder': 'پوشه',
+  'save.imagesNotCarried': '{n} عکس سند در پوشه‌ی قبلی پیدا نشد و کنار فایل تازه کپی نشد',
   'save.format': 'فرمت',
-  'save.format.html': 'صفحه‌ی وب (HTML)',
+  'save.format.html': 'صفحه‌ی وب',
   'save.format.txt': 'متن ساده (TXT)',
   'save.formatsLabel': 'فرمت‌های ذخیره',
   'save.minOneFormat': 'حداقل یک فرمت باید انتخاب باشد',

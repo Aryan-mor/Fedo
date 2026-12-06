@@ -95,13 +95,15 @@ function dirOfNode(node) {
   let d = null;
   if (LTR_ONLY.has(node.type.name)) d = null;
   else if (node.isTextblock) {
-    let text = '';
+    let text = '', html = '';
     node.forEach((child) => {
+      if (child.type.name === 'html') { html += ' ' + String(child.attrs.value || ''); return; }
       if (!child.isText) return;
       if (child.marks.some((m) => m.type.name === 'inlineCode' || m.type.name === 'code_inline')) return;
       text += child.text;
     });
-    d = dirOfText(text);
+    // a line that is only raw HTML follows the words inside the tags; HTML source itself is left-to-right
+    d = dirOfText(text) || (html ? dirOfText(html.replace(/<[^>]*>/g, ' ')) || 'ltr' : null);
   } else {
     // a list or table is right-to-left as soon as any part of it is
     node.forEach((child) => {
@@ -230,6 +232,80 @@ function dirDecos(doc, from, to, force) {
 
 // ---------- a click never scrolls the page by itself ----------
 let lastPointer = 0;
+/**
+ * Raw HTML that isn't a colour (e.g. «<h1 class="x">…</h1>») is a single atom node in the editor, so any
+ * drag selected all of it (#36). It is drawn as its own small text field instead: part of it can be
+ * selected and copied, and it can be edited; the change goes into the document on Enter, Esc or leaving it.
+ */
+class RawHtmlView {
+  constructor(node, view, getPos) {
+    this.node = node; this.view = view; this.getPos = getPos;
+    this.dom = document.createElement('span');
+    this.dom.className = 'nv-raw-html';
+    this.dom.dataset.type = 'html';
+    this.dom.contentEditable = 'false';
+    this.inner = document.createElement('span');
+    this.inner.className = 'nv-raw-html-t';
+    this.inner.contentEditable = String(view.editable);
+    this.inner.spellcheck = false;
+    this.inner.dir = 'ltr';
+    this.inner.textContent = node.attrs.value;
+    this.dom.append(this.inner);
+    this.inner.addEventListener('keydown', (e) => this.key(e));
+    this.inner.addEventListener('blur', () => this.commit());
+    // a paste inside the field is plain text: the field holds HTML source, not formatted content
+    this.inner.addEventListener('paste', (e) => {
+      e.preventDefault();
+      const txt = (e.clipboardData && e.clipboardData.getData('text/plain')) || '';
+      document.execCommand('insertText', false, txt.replace(/\r?\n/g, ' '));
+    });
+  }
+  key(e) {
+    if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); this.leave(1); return; }
+    const sel = window.getSelection();
+    if (!sel || !sel.isCollapsed || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) return;
+    const len = this.inner.textContent.length;
+    const off = sel.anchorNode && this.inner.contains(sel.anchorNode) ? sel.anchorOffset : -1;
+    if (e.key === 'ArrowRight' && off === len) { e.preventDefault(); this.leave(1); }
+    else if (e.key === 'ArrowLeft' && off === 0) { e.preventDefault(); this.leave(-1); }
+  }
+  commit() {
+    const pos = this.getPos();
+    if (typeof pos !== 'number') return;
+    const value = this.inner.textContent;
+    const cur = this.view.state.doc.nodeAt(pos);
+    if (!cur || cur.type !== this.node.type || cur.attrs.value === value) return;
+    const tr = value.trim() ? this.view.state.tr.setNodeMarkup(pos, null, { ...cur.attrs, value }) : this.view.state.tr.delete(pos, pos + cur.nodeSize);
+    this.view.dispatch(tr);
+  }
+  /** back into the text, after (1) or before (-1) the field */
+  leave(side) {
+    this.commit();
+    const pos = this.getPos();
+    if (typeof pos !== 'number') return;
+    const cur = this.view.state.doc.nodeAt(pos);
+    const at = side > 0 && cur ? pos + cur.nodeSize : pos;
+    this.view.focus();
+    try { this.view.dispatch(this.view.state.tr.setSelection(TextSelection.near(this.view.state.doc.resolve(at), side))); } catch { /* keep the selection */ }
+  }
+  update(node) {
+    if (node.type !== this.node.type) return false;
+    this.node = node;
+    this.inner.contentEditable = String(this.view.editable);
+    if (document.activeElement !== this.inner && this.inner.textContent !== node.attrs.value) this.inner.textContent = node.attrs.value;
+    return true;
+  }
+  selectNode() { this.dom.classList.add('ProseMirror-selectednode'); }
+  deselectNode() { this.dom.classList.remove('ProseMirror-selectednode'); }
+  // everything inside the field (typing, selecting, copying) belongs to the field, not to the editor
+  stopEvent(e) { return !!(e.target && this.inner.contains(e.target)) && !(e.type === 'dragstart'); }
+  ignoreMutation() { return true; }
+}
+const rawHtmlView = $prose(() => new Plugin({
+  key: new PluginKey('nv-raw-html'),
+  props: { nodeViews: { html: (node, view, getPos) => new RawHtmlView(node, view, getPos) } },
+}));
+
 const noPointerScroll = $prose(() => new Plugin({
   key: new PluginKey('nv-no-pointer-scroll'),
   props: {
@@ -508,7 +584,7 @@ export async function createEditor(root, markdownText, hooks) {
       },
     },
   });
-  crepe.editor.use(wordUndo).use(dirPlugin).use(focusPlugin).use(autoPair).use(pairBackspace).use(pasteBehaviour).use(ltrIslands).use(pmSearchPlugin).use(noPointerScroll)
+  crepe.editor.use(wordUndo).use(dirPlugin).use(focusPlugin).use(autoPair).use(pairBackspace).use(pasteBehaviour).use(ltrIslands).use(pmSearchPlugin).use(noPointerScroll).use(rawHtmlView)
     .use(naturalAlign(tableCellSchema)).use(naturalAlign(tableHeaderSchema)).use(textColorPlugins);
   for (const p of hooks.plugins || []) crepe.editor.use(p);
   crepe.editor.config(keepImageAlt);

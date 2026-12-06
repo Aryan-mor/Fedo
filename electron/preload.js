@@ -45,6 +45,7 @@ contextBridge.exposeInMainWorld('api', {
   stat: inv('file:stat'),
   makeZip: inv('file:make-zip'),
   reveal: inv('file:reveal'),
+  copyRelative: inv('file:copy-relative'),
   copyFile: inv('file:copy-to-clipboard'),
   translate: inv('translate:text'),
   aiKeyInfo: inv('ai:key-info'),

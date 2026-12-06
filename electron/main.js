@@ -637,7 +637,32 @@ ipcMain.handle('drafts:list', async () => {
   } catch {}
   return out.sort((a, b) => a.mtime - b.mtime);
 });
-ipcMain.handle('file:reveal', (_e, p) => shell.showItemInFolder(p));
+// paths built in the page mix / and \\ ; Explorer needs them normalised. Reports whether the file is there.
+ipcMain.handle('file:reveal', (_e, p) => {
+  const n = path.normalize(String(p || ''));
+  if (!n || !fs.existsSync(n)) return false;
+  shell.showItemInFolder(n);
+  return true;
+});
+// «save as» into another folder: the document's pictures written as relative paths (assets/x.png)
+// are copied along, or they would point at nothing next to the new file (#39). Existing files are kept.
+ipcMain.handle('file:copy-relative', async (_e, fromDir, toDir, rels) => {
+  let copied = 0;
+  const missing = [];
+  const root = path.resolve(toDir);
+  for (const rel of rels || []) {
+    const src = path.resolve(fromDir, rel), dst = path.resolve(toDir, rel);
+    if (!dst.startsWith(root + path.sep)) continue; // never outside the new folder (../ paths)
+    try {
+      if (!fs.existsSync(src)) { missing.push(rel); continue; }
+      if (fs.existsSync(dst)) continue;
+      await fsp.mkdir(path.dirname(dst), { recursive: true });
+      await fsp.copyFile(src, dst);
+      copied++;
+    } catch { missing.push(rel); }
+  }
+  return { copied, missing };
+});
 // selection translator: Google Translate's public endpoint (no key). Runs here, not in the page, so the
 // request uses Electron's network stack and with it the system proxy / VPN.
 ipcMain.handle('translate:text', async (_e, text, sl, tl) => {

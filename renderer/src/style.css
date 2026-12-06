@@ -197,3 +197,11 @@ html.kbd-fa .milkdown .ProseMirror > p.crepe-placeholder::before { content: 'Ø§Û
 /* very long documents (thousands of blocks): blocks far off screen skip layout and painting until they come near.
    Only there, because it also clips anything drawn outside a block */
 .milkdown .ProseMirror.nv-big > * { content-visibility: auto; contain-intrinsic-size: auto 3em; }
+
+/* raw HTML in the text (#36): a quiet code-like field; part of it can be selected, copied and edited */
+.nv-raw-html { unicode-bidi: isolate; }
+.nv-raw-html-t { font-family: var(--font-code, ui-monospace, Consolas, monospace); font-size: 0.86em; padding: 1px 4px; border-radius: 4px;
+  background: color-mix(in srgb, var(--fg) 6%, transparent); color: color-mix(in srgb, var(--fg) 78%, transparent); outline: none;
+  white-space: pre-wrap; overflow-wrap: anywhere; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.nv-raw-html-t:focus { box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--accent) 55%, transparent); }
+.nv-raw-html.ProseMirror-selectednode .nv-raw-html-t { background: var(--sel); }

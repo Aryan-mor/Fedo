@@ -697,7 +697,6 @@ function groupMenu(g, x, y, isNew = false) {
     { swatches: { label: tr('editor.toolbar.color'), value: g.color, items: GROUP_COLORS.map((c) => ({ id: c.id, name: c.name, color: c.c })), pick: (id) => { g.color = id; redraw(); } } },
     'sep',
     { icon: ICON.plusSquare, label: tr('group.newDoc'), run: async () => { const t = await newTab(); setGroup(t, g.id); } },
-    isNew ? null : { icon: ICON.chevDown, label: g.collapsed ? tr('group.expand') : tr('group.collapse'), run: () => toggleGroup(g) },
     { icon: ICON.window, label: tr('group.moveToNewWindow'), run: () => detachTabs(members, false) },
     { icon: ICON.x, label: tr('group.ungroup'), run: () => { members.forEach((t) => { t.groupId = null; }); groups.delete(g.id); redraw(); } },
     { icon: ICON.trash, label: tr('group.closeAll'), danger: true, run: async () => { for (const t of members) if (!(await closeTab(t))) break; } },
@@ -1438,12 +1437,14 @@ function showSplitDrop(z) {
 
 async function closeTab(t, { skipPrompt = false, moved = false } = {}) {
   if (t.dirty && !skipPrompt) {
+    if (t.asking) return false; // its «save changes?» dialog is already open
     activateTab(t.id);
+    t.asking = true;
     const r = await modal({
       title: tr('dialog.unsaved.saveOneTitle', { name: tabTitle(t) }),
       text: tr('dialog.unsaved.loseChanges'),
       buttons: [{ label: tr('common.dontSave'), value: 'discard', danger: true, aside: true }, { label: tr('common.cancel'), value: null }, { label: tr('common.save'), value: 'save', primary: true }],
-    });
+    }).finally(() => { t.asking = false; });
     if (!r) return false;
     if (r === 'save' && !(await save(t))) return false;
   }
@@ -1685,7 +1686,7 @@ function openImageMenu(t, blk, x, y) {
   }
   items.push(
     { icon: ICON.copy, label: tr('image.copy'), run: () => copyImage(blk) },
-    { icon: ICON.folder, label: tr('file.showInFolder'), disabled: info.kind !== 'file', run: () => api.reveal(info.abs) },
+    { icon: ICON.folder, label: tr('file.showInFolder'), disabled: info.kind !== 'file', run: async () => { if (!(await api.reveal(info.abs))) toast(tr('image.fileMissing'), 5000, null, 'warn'); } },
     'sep',
     { icon: ICON.trash, label: tr('image.delete'), danger: true, run: () => {
       if (t.locked) { showLockedToast(); return; }
@@ -2288,6 +2289,7 @@ async function save(t = active(), as = false, silent = false) {
     toast(tr('toast.saveFailed', { err: e.message || e }), 5000, null, 'err');
     return false;
   }
+  if (oldPath && !samePath(dirname(oldPath), dirname(p))) await carryImages(oldPath, p, content);
   if (oldPath && !samePath(oldPath, p)) { await api.historyMove(oldPath, p); api.aiMarksMove(oldPath, p, true).catch(() => {}); api.unwatch(oldPath); }
   if (!samePath(oldPath, p)) api.watch(p);
   t.path = p;
@@ -2314,6 +2316,20 @@ async function save(t = active(), as = false, silent = false) {
     announceSave(p, files, (extras.copies || []).length + (extras.exports || []).length - files.length);
   }
   return true;
+}
+/** «save as» into another folder: copy the pictures the text points at with relative paths (assets/…) next to the new file (#39) */
+async function carryImages(oldPath, newPath, md) {
+  const rels = [];
+  for (const m of md.matchAll(/!\[[^\]]*\]\(\s*(<[^>]+>|[^)\s]+)(?:\s+["'][^"']*["'])?\s*\)|<img\b[^>]*?\bsrc=["']([^"']+)["']/gi)) {
+    let src = (m[1] || m[2] || '').replace(/^<|>$/g, '');
+    if (!src || /^([a-z][a-z0-9+.-]*:|\/|\\)/i.test(src)) continue; // web, data:, file:, C:\…, /abs
+    src = src.split(/[?#]/)[0];
+    try { src = decodeURI(src); } catch { /* keep as written */ }
+    if (!rels.includes(src)) rels.push(src);
+  }
+  if (!rels.length) return;
+  const r = await api.copyRelative(dirname(oldPath), dirname(newPath), rels).catch(() => null);
+  if (r && r.missing && r.missing.length) toast(tr('save.imagesNotCarried', { n: fa(r.missing.length) }), 6000, null, 'warn');
 }
 async function saveAll() {
   for (const t of tabs.filter((x) => x.dirty)) if (!(await save(t))) return false;
@@ -2619,7 +2635,7 @@ function renderOutline() {
   const body = $('#outline-body');
   const t = active();
   body.innerHTML = '';
-  outline.tab = t; outline.items = []; outline.rows = []; outline.active = -1;
+  outline.tab = t; outline.items = []; outline.rows = []; outline.active = -1; outline.rail = null;
   if (!t) return;
   const raw = t.mode === 'source' ? sourceHeadings(t.cm.state.doc.toString()) : headingsFromView(t.crepe);
   if (!raw.length) {
@@ -2641,6 +2657,12 @@ function renderOutline() {
   outline.mark = el('i', { class: 'ol-mark', 'aria-hidden': 'true' });
   rail.prepend(outline.fill, outline.mark);
   outline.rail = rail;
+  // rows opening or closing change the rail's height after the marks were placed: place them again
+  // whenever the rail changes size and when a row finishes collapsing, so the line never stays behind (#31)
+  if (outline.ro) outline.ro.disconnect();
+  outline.ro = new ResizeObserver(() => { if (outline.rail === rail) placeOutlineMarks(); });
+  outline.ro.observe(rail);
+  rail.addEventListener('transitionend', (e) => { if (e.target !== rail && e.propertyName === 'max-height' && outline.rail === rail) placeOutlineMarks(); });
   body.append(rail);
   rail.classList.add('ol-still'); // the first placement doesn't animate
   updateOutlineActive(true);
@@ -2698,7 +2720,7 @@ function placeOutlineMarks() {
   fill.style.height = Math.round(top + 5 + (outline.frac || 0) * Math.max(0, end - top - 5)) + 'px';
 }
 /** while rows open or close, keep the marks glued to them */
-function followOutlineMarks(ms = 340) {
+function followOutlineMarks(ms = 420) {
   const stop = performance.now() + ms;
   const step = () => { placeOutlineMarks(); if (performance.now() < stop) requestAnimationFrame(step); };
   requestAnimationFrame(step);
@@ -4329,6 +4351,12 @@ function onKey(e) {
   const code = e.code;
   const t = active();
   const handled = () => { e.preventDefault(); e.stopPropagation(); };
+  // while a dialog is open the app's own shortcuts are off (Ctrl+W must not stack «save changes?» dialogs, #32);
+  // the dialog handles its own keys, and copy / paste / undo still work in its fields
+  if (document.querySelector('.overlay')) {
+    if ((ctrl && !['KeyA', 'KeyC', 'KeyV', 'KeyX', 'KeyZ', 'KeyY', 'Enter', 'NumpadEnter'].includes(code)) || /^F\d+$/.test(e.key)) e.preventDefault();
+    return;
+  }
   if (e.key === 'Escape' && !$('#findbar').hidden) { handled(); closeFind(); return; }
   if (e.key === 'Escape' && splitOn() && !$('#split-pick').hidden && !document.querySelector('.menu, .overlay')) { handled(); endSplit(); return; }
   if (e.key === 'Escape' && tabSel.size > 1 && !document.querySelector('.menu, .overlay')) { handled(); clearTabSel(); return; }

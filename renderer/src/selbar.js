@@ -29,9 +29,19 @@ function placeBelow(bar) {
   if (!box.width || !box.height) return;
   const want = r.bottom + 10;
   if (want + box.height > window.innerHeight - 8) return; // no room under it: keep the place it chose
+  // the toolbar sits inside the zoomed page: its style.top is in the page's own pixels, while the rects are
+  // on-screen pixels (zoom × larger). Without the scale every move overshot, the move itself fired the
+  // observer again and the app froze at 200% zoom (#34).
+  const scale = bar.offsetHeight ? box.height / bar.offsetHeight : 1;
   const cur = parseFloat(bar.style.top) || 0;
-  const delta = want - box.top;
-  if (Math.abs(delta) > 1) bar.style.top = cur + delta + 'px';
+  const delta = (want - box.top) / (scale || 1);
+  if (Math.abs(delta) <= 1) return;
+  // a last guard: never more than a few corrections in a row without a frame in between
+  const now = performance.now();
+  if (now - (bar._nvMoveAt || 0) > 50) bar._nvMoves = 0;
+  bar._nvMoveAt = now;
+  if (++bar._nvMoves > 4) return;
+  bar.style.top = cur + delta + 'px';
 }
 
 /**
@@ -83,6 +93,33 @@ export function installSelectionBar(find, openColor) {
   }, true);
 
   window.addEventListener('blur', () => root.classList.remove('nv-selecting'));
+
+  // A selection drag that ends outside the text (margin, sidebar, top bar, even outside the window)
+  // must leave the editor ready to type over the selection (#37). Over the top bar's drag area Windows
+  // can swallow the mouseup entirely, so a plain move with no button held also ends the drag.
+  let drag = null; // { view } from the mousedown on the text until the drag is over
+  const endDrag = (lost) => {
+    const d = drag;
+    drag = null;
+    if (!d) return;
+    if (lost) document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 })); // let the editor finish its drag
+    setTimeout(() => {
+      const view = d.view;
+      if (!view || !view.dom.isConnected || view.state.selection.empty) return;
+      const a = document.activeElement;
+      if (a && (view.dom.contains(a) || a.closest('input, textarea, [contenteditable="true"], .menu, .popover, .overlay, .cm-editor'))) return;
+      view.focus();
+    }, 0);
+  };
+  document.addEventListener('mousedown', (e) => {
+    drag = null;
+    if (e.button !== 0 || !(e.target.closest && e.target.closest('.milkdown .ProseMirror'))) return;
+    const hit = find(e.target);
+    if (hit) drag = { view: hit.view };
+  }, true);
+  window.addEventListener('mouseup', () => endDrag(false), true);
+  window.addEventListener('mousemove', (e) => { if (drag && !(e.buttons & 1)) { root.classList.remove('nv-selecting'); endDrag(true); } }, true);
+  window.addEventListener('focus', () => endDrag(false));
   // the block handle's + adds a block on pointer-up; it only counts when the press began on it too,
   // so letting go of a text selection over it never adds a block
   let downOn = null;

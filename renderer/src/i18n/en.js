@@ -679,6 +679,7 @@ export default {
 
   // ---------- Images & Image Editor ----------
   'image.animatedGif': 'Animated GIF',
+  'image.fileMissing': 'This picture’s file wasn’t found; it may have been moved or deleted',
   'image.copy': 'Copy image',
   'image.delete': 'Delete image',
   'image.downloadAndEdit': 'Download and edit image',
@@ -833,6 +834,7 @@ export default {
   'save.fileName': 'File name',
   'save.fileNamePlaceholder': 'Enter file name…',
   'save.folder': 'Folder',
+  'save.imagesNotCarried': '{n} of the document’s pictures weren’t found in the old folder, so they weren’t copied next to the new file',
   'save.format': 'Format',
   'save.format.html': 'Web page',
   'save.format.txt': 'Plain text',

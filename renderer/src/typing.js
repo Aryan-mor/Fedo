@@ -92,11 +92,14 @@ export const pasteBehaviour = $prose(() => new Plugin({
         const text = ((event.clipboardData && event.clipboardData.getData('text/plain')) || '').trim();
         const { state } = view;
         const link = state.schema.marks.link;
-        if (typingOpts.pasteLink && link && !state.selection.empty && URL_RE.test(text) && !inCode(state)) {
+        // inline code can carry a link too (`[`code`](url)`); only a code block refuses it (#40)
+        if (typingOpts.pasteLink && link && !state.selection.empty && URL_RE.test(text) && !state.selection.$from.parent.type.spec.code) {
           event.preventDefault();
           const href = /^www\./i.test(text) ? 'https://' + text : text;
           const { from, to } = state.selection;
-          view.dispatch(state.tr.addMark(from, to, link.create({ href })).setSelection(TextSelection.create(state.doc, to)).setStoredMarks([]));
+          const tr = state.tr.addMark(from, to, link.create({ href }));
+          // the selection must point into the changed document (tr.doc), not the old one: that threw and the link was never made (#40)
+          view.dispatch(tr.setSelection(TextSelection.create(tr.doc, to)).setStoredMarks([]));
           return true;
         }
         if (!typingOpts.plainAfterPaste) return false;
