@@ -1,29 +1,29 @@
 // Neveshtar renderer: tabs, files, sidebar, themes, settings, shortcuts
 import { insert } from '@milkdown/kit/utils';
-import { openSearchPanel } from '@codemirror/search';
 import {
   createEditor, setMarkdown, getView, headingsFromView, jumpTo,
   createSource, setForcedDir, sourceHeadings, setMermaidDark, getEditorHTML, dirOfText, headingBackspace,
+  readOnlyComp,
 } from './editor.js';
 import { TextSelection, AllSelection } from '@milkdown/kit/prose/state';
 import { createHistoryPanel } from './history.js';
-import { openEditorMenu, handleTableKey } from './context.js';
+import { applyColor, handleTableKey, openColorPanel, openEditorMenu } from './context.js';
 import { typingOpts } from './typing.js';
-import { applyColor, openColorPanel } from './context.js';
 import { TEXT_COLORS, BG_COLORS } from './textcolor.js';
 import { DEFAULT_PINS } from './emoji.js';
-import MT_THEMES_RAW from './mt-themes.json';
-import { themePalette, ensure, mix } from './contrast.js';
+import { ensure, mix } from './contrast.js';
+import { DEFAULTS, DOC_KEYS, FEDO_DOC, RECENT_MAX } from './default-settings.js';
+import { DEFAULT_EN_FONT, FONTS, faOnly, fontStack, loadSystemFonts } from './fonts.js';
+import { fuzzyScore } from './fuzzy.js';
+import { LOGOS } from './logos.js';
+import { countWords, htmlForClipboard, plainForClipboard } from './markdown-text.js';
+import { MORE_THEMES, THEMES, moreThemeCss } from './theme-catalog.js';
 import { installSelectionBar } from './selbar.js';
 import { installKeyboardLang } from './kbdlang.js';
 import { openTranslate, closeTranslate, googleSearch, LANGS } from './translate.js';
 import { initFedora, aiOn, openFedora, openTopFedora, closeFedora, marksPlugin, toolbarIcon, aiName, aiIconHTML, paintBrand, loadMarks, persistMarks,
   markCount, marksPanel, noteDocChange, noteChangeForName, nameChips, RENAME_AI_ICON, aiRenameOn, openDocFedora, reviewPlugin, outIcon, registerSlot, runSlot, settingsSection as fedoraSettings } from './fedora.js';
-const LOGOS = Object.entries(import.meta.glob('../logos/*.png', { eager: true, query: '?url', import: 'default' }))
-  .map(([k, url]) => ({ id: k.match(/(\w+)\.png$/)[1], url })).sort((a, b) => a.id.localeCompare(b.id))
-  .map((l) => ({ ...l, fun: l.id.startsWith('m'), get name() { return l.id.startsWith('m') ? tr('logo.funName', { n: fa(Number(l.id.slice(1))) }) : tr('logo.name', { n: fa(Number(l.id)) }); } }));
 import { buildRegex, pmEngine, cmEngine, pmCollectEdits, pmApplyEdits, PRESETS } from './search.js';
-import { readOnlyComp } from './editor.js';
 import { EditorState as CMState } from '@codemirror/state';
 import { exportDocument, EXPORT_THEMES } from './export.js';
 import { t as tr, setLang, getLang, langDir, langLocale, UI_LANGS } from './i18n.js';
@@ -32,105 +32,7 @@ import { el, ICON, showMenu, closeMenu, modal, toast, saveToast, kbd, fa, basena
 const api = window.api;
 const $ = (s) => document.querySelector(s);
 
-export const THEMES = [
-  { id: 'light', get name() { return tr('theme.light'); } },
-  { id: 'dark', get name() { return tr('theme.dark'); }, dark: true },
-  { id: 'sepia', get name() { return tr('theme.sepia'); } },
-  { id: 'nord', get name() { return tr('theme.nord'); }, dark: true },
-  { id: 'garden', get name() { return tr('theme.garden'); } },
-];
-// 187 extra themes (from Monkeytype), offered behind «تم‌های بیشتر»; their id in settings is «mt:<id>»
-// each theme's readable colours are worked out the first time they are needed, not at start-up;
-// the gallery and settings preview show the colours the theme will really use
-export const MORE_THEMES = MT_THEMES_RAW.map(([id, name, dark, bg, main, sub, subAlt, text, error]) => {
-  let pal = null;
-  const P = () => (pal ||= themePalette({ dark: !!dark, bg, main, sub, subAlt, text, error }));
-  return {
-    id: 'mt:' + id, name,
-    get pal() { return P(); }, get dark() { return P().dark; }, get bg() { return P().bg; }, get main() { return P().accent; },
-    get sub() { return P().muted; }, get subAlt() { return P().panel; }, get text() { return P().fg; }, get error() { return P().danger; },
-  };
-});
-/** the app's colour variables from a theme's Monkeytype colours, every pair checked for contrast (contrast.js) */
-function moreThemeCss(t) {
-  const p = t.pal;
-  const hl = Object.entries(p.hl).map(([k, c]) => `--hl-${k}: ${c};`).join(' ');
-  return `:root {
-  --bg: ${p.bg}; --fg: ${p.fg}; --muted: ${p.muted};
-  --border: ${p.border}; --panel: ${p.panel}; --panel-2: ${p.panel2}; --hover: ${p.hover};
-  --accent: ${p.accent}; --accent-fg: ${p.accentFg}; --link: ${p.link};
-  --selection: ${p.selection}; --code-bg: ${p.panel}; --quote: ${p.quote}; --danger: ${p.danger};
-  ${hl}
-  color-scheme: ${p.dark ? 'dark' : 'light'};
-}`;
-}
-export const FONTS = [
-  { id: '', get name() { return tr('font.themeDefault'); } },
-  { id: 'Vazirmatn', get name() { return tr('font.vazirmatn'); } },
-  { id: 'Dana', get name() { return tr('font.dana'); }, optional: true },
-  { id: 'IRANSansX', get name() { return tr('font.iransans'); }, optional: true },
-  { id: 'IRANYekanX', get name() { return tr('font.iranyekan'); }, optional: true },
-  { id: 'Noto Naskh Arabic', get name() { return tr('font.naskh'); } },
-].filter((f) => !f.optional || (window.__nvFonts || []).includes(f.id));
-const RECENT_MAX = 10;
-let systemFonts = null;
-/**
- * The Windows font list; asked once and shared, since the first query can take a while.
- * Chromium only answers it during a click or key press, so a refused (empty) answer is not kept:
- * the next call, from a click, asks again.
- */
-function loadSystemFonts() {
-  if (!systemFonts) {
-    const p = (async () => {
-      try {
-        const list = await window.queryLocalFonts();
-        return [...new Set(list.map((f) => f.family))].sort((a, b) => a.localeCompare(b));
-      } catch { return []; }
-    })();
-    systemFonts = p;
-    p.then((list) => { if (!list.length && systemFonts === p) systemFonts = null; });
-  }
-  return systemFonts;
-}
-const fontName = (id) => (FONTS.find((f) => f.id === id) || { name: id }).name;
-const fontStack = (id, fallback) => `'${id.replace(/'/g, '')}', ${fallback}`;
-const DEFAULT_EN_FONT = 'Inter';
-/** a copy of a Persian font limited to Persian letters ("NvFa-…"), so an English font with its own Persian
- *  letters (Segoe UI, Arial…) never draws the Persian text; bundled fonts have one already (main.js) */
-function faOnly(family) {
-  const faces = window.__nvFaFaces || new Set();
-  if (!faces.has(family)) {
-    try {
-      const f = new FontFace('NvFa-' + family, `local('${family.replace(/'/g, '')}')`, { unicodeRange: 'U+0600-06FF, U+0750-077F, U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFF, U+200C-200F' });
-      document.fonts.add(f);
-      f.load().catch(() => {});
-    } catch {}
-    faces.add(family);
-    window.__nvFaFaces = faces;
-  }
-  return 'NvFa-' + family;
-}
-
-
-// Fedo's own values for the document look; the user can keep their own defaults on top (settings.userDefaults)
-const FEDO_DOC = { fontSize: 17, lineHeight: 1.95, pageWidth: 860 };
-const DOC_KEYS = Object.keys(FEDO_DOC);
 const docDefaults = () => ({ ...FEDO_DOC, ...(settings.userDefaults || {}) });
-const DEFAULTS = {
-  textFont: '', headFont: '', uiFont: '', zoom: 1, positions: {},
-  theme: 'light', uiLang: 'fa', baseDir: 'rtl', dirMode: 'auto', fontSize: 17, pageWidth: 860, lineHeight: 1.95,
-  autosave: false, snapshotMinutes: 5, restoreSession: true, recent: [],
-  sidebar: true, sideView: 'files', sideOutline: true, sideFiles: true, sideSplit: 0.42, outlineAll: false, folder: null, spellcheck: false, locked: [], logo: '08', verticalTabs: false,
-  autoPair: true, pasteLink: true, plainAfterPaste: true, defaultExt: 'md',
-  userDefaults: null,
-  extColor: true, lastColor: { color: '#D93A3A', bg: null }, extImage: true,
-  extTranslate: true, extGoogle: true, trTo: 'auto', trAlts: true, trAltClick: true, trRecent: [],
-  updateAuto: true, updateDownload: false, updateInstallOnQuit: true,
-  // Fedora (AI assistant)
-  aiProvider: 'gemini', aiName: '', aiIcon: 0, aiIconCustom: null, aiPreview: true, aiMarks: true, aiLang: 'same', aiTabNames: true,
-  aiNoticeOk: false, aiLevel: 'simple', aiExample: true, aiModelCache: {}, aiBaseUrl: '', aiOaiModel: '', aiOaiFallback: '', aiManual: false,
-};
-
 let settings = { ...DEFAULTS };
 let customThemes = [];
 const tabs = [];
@@ -164,7 +66,7 @@ function buildLayout() {
       el('button', { class: 'icon-btn', id: 'btn-split', title: tr('toolbar.split'), 'aria-label': tr('toolbar.split'), 'aria-pressed': 'false', html: ICON_SPLIT, onclick: () => toggleSplit() }),
       el('button', { class: 'icon-btn', id: 'btn-pin', title: tr('toolbar.pin'), 'aria-label': tr('toolbar.pin'), 'aria-pressed': 'false', html: ICON.pin, onclick: () => togglePin() }),
       el('button', { class: 'icon-btn', id: 'btn-history', title: tr('toolbar.history'), html: ICON.history, onclick: () => historyPanel.toggle() }),
-      el('button', { class: 'icon-btn', id: 'btn-find', title: tr('toolbar.find'), html: ICON.search, onclick: () => ($('#findbar').hidden ? openFind(false) : closeFind()) }),
+      el('button', { class: 'icon-btn', id: 'btn-find', title: tr('toolbar.find'), html: ICON.search, onclick: () => ($('#findbar').hidden ? openFind() : closeFind()) }),
       el('button', { class: 'icon-btn', id: 'btn-copyall', title: tr('toolbar.copyAll'), html: ICON.copy, onclick: () => copyWholeDoc() })));
 
   // the sidebar has two parts, each shown or hidden on its own: the outline on top, files and recent below
@@ -677,7 +579,7 @@ async function addToNewGroup(t) {
   groups.set(g.id, g);
   t.groupId = g.id;
   normalizeGroups(); renderTabs(); saveSessionSoon();
-  groupMenuAt(g, true);
+  groupMenuAt(g);
 }
 function setGroup(t, gid) { t.groupId = gid; normalizeGroups(); renderTabs(); saveSessionSoon(); }
 function toggleGroup(g) {
@@ -689,7 +591,7 @@ function toggleGroup(g) {
   }
   renderTabs(); saveSessionSoon();
 }
-function groupMenu(g, x, y, isNew = false) {
+function groupMenu(g, x, y) {
   const members = tabs.filter((t) => t.groupId === g.id);
   const redraw = () => { renderTabs(); saveSessionSoon(); };
   showMenu([
@@ -703,12 +605,12 @@ function groupMenu(g, x, y, isNew = false) {
   ], x, y);
 }
 /** open the group popover next to its chip (or the tab, for a group that was just made) */
-function groupMenuAt(g, isNew) {
+function groupMenuAt(g) {
   requestAnimationFrame(() => {
     const node = document.querySelector(`[data-gid="${g.id}"]`) || document.querySelector('.tab.active');
     if (!node) return;
     const r = node.getBoundingClientRect();
-    groupMenu(g, r.right, r.bottom + 8, isNew);
+    groupMenu(g, r.right, r.bottom + 8);
   });
 }
 
@@ -758,7 +660,7 @@ function multiTabMenu(list, x, y) {
       const g = { id: 'g' + Date.now().toString(36), name: '', color: nextColor(), collapsed: false };
       groups.set(g.id, g);
       each((t) => { t.groupId = g.id; })();
-      groupMenuAt(g, true);
+      groupMenuAt(g);
     } },
     allGroups.length ? { icon: '', label: tr('tabs.addToGroup'), sub: allGroups.map((g) => ({ label: g.name || tr('group.unnamed'), icon: `<span class="gdot" style="--g:${colorOf(g)}"></span>`, run: each((t) => { t.groupId = g.id; }) })) } : null,
     inGroup ? { icon: '', label: tr('tabs.removeFromGroup'), run: each((t) => { t.groupId = null; }) } : null,
@@ -1930,7 +1832,7 @@ function docImages(t, md = t.md) {
   const add = (raw) => {
     if (!raw || seen.has(raw)) return;
     seen.add(raw);
-    let src = raw.replace(/^<|>$/g, '');
+    const src = raw.replace(/^<|>$/g, '');
     if (/^(https?:|data:|blob:|mailto:)/i.test(src)) return;
     let abs = null;
     try {
@@ -2019,7 +1921,6 @@ async function editNamePresets() {
 }
 
 const SAVE_KINDS = new Set(['md', 'txt']);
-const plural = (n, one, many) => (n === 1 ? one : `${fa(n)} ${many}`);
 /**
  * Fedo's own save window: name, ready-made names, time stamp, folder and one or more formats.
  * Resolves to { path, ext, folder, copies: [path], exports: [{ kind, path }] } or null.
@@ -2298,7 +2199,7 @@ const fileActions = (p, { open = false } = {}) => [
   { icon: ICON.folder, label: tr('file.showInFolder'), primary: !open, run: () => api.reveal(p) },
   { icon: ICON.copy, label: tr('file.copyFile'), done: tr('common.copied'), run: async () => { const ok = await api.copyFile(p); if (!ok) toast(tr('toast.copyFileFailed'), 'err'); return ok; } },
 ].filter(Boolean);
-const fmtOf = (p) => (p.match(/\.([^.\\/]+)$/) || [, ''])[1].toUpperCase();
+const fmtOf = (p) => (p.match(/\.([^.\\/]+)$/) || ['', ''])[1].toUpperCase();
 const andList = (xs) => (xs.length < 2 ? xs.join('') : xs.slice(0, -1).join(tr('common.listSep')) + tr('common.listAnd') + xs[xs.length - 1]);
 /** a document saved through the save window (first save, save as), with any extra formats made alongside */
 function announceSave(docPath, others = [], failed = 0) {
@@ -2878,12 +2779,6 @@ function onOutlineScrollEnd(e) {
 // ======================================================================
 let statusT = null;
 function scheduleStatus() { clearTimeout(statusT); statusT = setTimeout(() => updateStatus(), 250); }
-function countWords(md) {
-  const text = md.replace(/```[\s\S]*?```/g, ' ').replace(/!\[[^\]]*\]\([^)]*\)/g, ' ').replace(/\]\([^)]*\)/g, ' ').replace(/[#>*_`~|[\]\-]/g, ' ');
-  const words = (text.match(/[\p{L}\p{N}‌'’]+/gu) || []).length;
-  const chars = text.replace(/\s/g, '').length;
-  return { words, chars };
-}
 function updateStatus(savedMsg) {
   const t = active();
   if (!t) return;
@@ -3001,12 +2896,6 @@ function updateSettings(patch) {
   if (['aiName', 'aiIcon', 'aiIconCustom', 'aiChar', 'aiCharFace', 'aiCharFull', 'aiEnabled', 'aiShowName'].some((k) => k in patch)) { paintBrand(); renderTabs(); refreshAiViews(); }
   if ('aiMarks' in patch) refreshAiViews();
 }
-function toggleSetting(k) {
-  updateSettings({ [k]: !settings[k] });
-  const names = { spellcheck: 'menu.view.spellcheck' };
-  if (names[k]) toast(tr(settings[k] ? 'toast.settingOn' : 'toast.settingOff', { name: tr(names[k]) }));
-}
-
 function fontItems(key) {
   return FONTS.map((f) => ({
     label: f.name, checked: settings[key] === f.id,
@@ -3589,10 +3478,9 @@ function toggleFindOpt(k) {
   for (const [id, on] of [['#find-case', findOpts.matchCase], ['#find-word', findOpts.wholeWord]]) { $(id).classList.toggle('on', on); $(id).setAttribute('aria-pressed', String(on)); }
   runFind();
 }
-function openFind(withReplace) {
+function openFind() {
   const t = active();
   const bar = $('#findbar');
-  const wasOpen = !bar.hidden;
   bar.hidden = false;
   $('#btn-find').classList.add('open');
   toggleReplaceRow();
@@ -3736,36 +3624,6 @@ function setupFindInputs() {
 }
 
 // ======================================================================
-// export
-// ======================================================================
-async function doExport(kind) {
-  const t = active();
-  if (!t) return;
-  let layout = 'pages';
-  if (kind === 'pdf') {
-    const pick = el('div', { class: 'pdf-layouts' },
-      ...[['continuous', tr('pdf.continuous'), tr('pdf.continuousDesc')], ['pages', tr('pdf.pages'), tr('pdf.pagesTip')]].map(([v, title, sub]) =>
-        el('label', { class: 'pdf-opt' }, el('input', { type: 'radio', name: 'pdf-layout', value: v, checked: (settings.pdfLayout || 'continuous') === v }),
-          el('span', {}, el('b', {}, title), el('small', {}, sub)))));
-    const ok = await modal({ title: tr('pdf.exportTitle'), body: pick, buttons: [{ label: tr('common.cancel'), value: false }, { label: tr('pdf.createBtn'), value: true, primary: true }] });
-    if (!ok) return;
-    layout = pick.querySelector('input:checked').value;
-    updateSettings({ pdfLayout: layout });
-  }
-  if (t.mode === 'source') setMode(t, 'wysiwyg');
-  const name = (t.path ? basename(t.path) : suggestedName(t)).replace(/\.[^.]+$/, '');
-  try {
-    const out = await exportDocument({ kind, layout, html: getEditorHTML(t.crepe), title: name, baseDir: tabDir(t), align: tabAlign(t), docPath: t.path });
-    if (out) toast(tr('toast.exportedName', { name: basename(out) }), 8000, [
-      { label: tr('file.openFile'), run: () => api.openExternal(out) },
-      { label: tr('file.showInFolder'), run: () => api.reveal(out) },
-    ]);
-  } catch (e) {
-    toast(tr('toast.exportFailed', { err: e.message || e }));
-  }
-}
-
-// ======================================================================
 // zoom, text size, quick open
 // ======================================================================
 const fa2 = (v) => new Intl.NumberFormat(langLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v);
@@ -3845,20 +3703,6 @@ function openZoomPanel(anchor) {
   });
 }
 
-function fuzzyScore(q, text) {
-  // every query letter must appear in order; contiguous runs and word starts score higher
-  if (!q) return 1;
-  text = text.toLowerCase();
-  let ti = 0, score = 0, run = 0;
-  for (const ch of q) {
-    const i = text.indexOf(ch, ti);
-    if (i < 0) return 0;
-    run = i === ti ? run + 1 : 1;
-    score += run * 2 + (i === 0 || /[\s\-_./\\]/.test(text[i - 1]) ? 3 : 0);
-    ti = i + 1;
-  }
-  return score - text.length * 0.01;
-}
 /** file name with the letters that matched the query emphasised */
 function markMatch(name, q) {
   const out = el('span', { class: 'qn', dir: bidi(name) });
@@ -4243,42 +4087,6 @@ document.addEventListener('copy', (e) => {
   e.clipboardData.setData('text/html', htmlForClipboard(getEditorHTML(t.crepe)));
   toast(tr('toast.allTextCopied'), 'ok');
 }, true);
-/**
- * Markdown keeps an empty line typed with Enter as «<br />». That is right inside a .md file, but
- * pasted into Telegram or any chat it shows up as literal text: the copied plain text gets real line breaks.
- */
-export function plainForClipboard(md) {
-  // code blocks are copied exactly; everything else loses Markdown's escapes
-  return String(md).split(/(^```[^\n]*\n[\s\S]*?^```[ \t]*$)/m).map((part, i) => (i % 2 ? part : plainText(part))).join('');
-}
-function plainText(md) {
-  const BR = /^[ \t]*<br\s*\/?>[ \t]*$/i;
-  const parts = md.split(/(\n{2,})/); // blocks, with the blank lines between them kept as they are
-  let out = '';
-  let sep = '';
-  let extra = 0; // empty paragraphs between two blocks: one more blank line each
-  for (let i = 0; i < parts.length; i++) {
-    if (i % 2) { sep = parts[i]; continue; }
-    const block = parts[i];
-    if (BR.test(block) || /^[ \t]*\\[ \t]*$/.test(block)) { extra++; continue; }
-    if (out) out += sep + '\n'.repeat(extra);
-    extra = 0;
-    out += block
-      .replace(/[ \t]*<br\s*\/?>[ \t]*/gi, '\n')
-      // a line break inside a paragraph is written «\» at the end of the line (or alone on a line)
-      .replace(/(^|[^\\])\\[ \t]*$/gm, '$1')
-      // escaped punctuation: «\*» → «*», «\\» → «\»
-      .replace(/\\([\\`*_{}\[\]()#+\-.!|<>~"'=:;,?@$%&^/])/g, '$1');
-  }
-  return out;
-}
-/**
- * An empty paragraph (an extra Enter) is copied as «<p></p>», which Telegram and many other apps drop:
- * give it a line break so the blank line survives the paste.
- */
-export function htmlForClipboard(html) {
-  return String(html).replace(/<p(\s[^>]*)?>\s*<\/p>/gi, (_m, attrs) => `<p${attrs || ''}><br></p>`);
-}
 for (const ev of ['copy', 'cut']) {
   document.addEventListener(ev, (e) => {
     if (!e.clipboardData || !e.target || !e.target.closest || !e.target.closest('.milkdown')) return;
@@ -4341,7 +4149,7 @@ function installClickScrollGuard(t) {
   const release = () => { g.until = 0; g.down = false; };
   pane.addEventListener('wheel', release, { passive: true });
   pane.addEventListener('keydown', release, true);
-  window.addEventListener('keydown', (e) => { if (t.id === activeId) release(); }, true);
+  window.addEventListener('keydown', () => { if (t.id === activeId) release(); }, true);
   pane.addEventListener('scroll', () => {
     if (g.down) { if (!g.moved && Math.abs(pane.scrollTop - g.y) > 1) pane.scrollTop = g.y; return; }
     if (Date.now() < g.until && Math.abs(pane.scrollTop - g.y) > 1) pane.scrollTop = g.y;
@@ -4443,7 +4251,6 @@ document.addEventListener('dragstart', (e) => {
 // ======================================================================
 function onKey(e) {
   const ctrl = e.ctrlKey || e.metaKey;
-  const k = e.key.toLowerCase();
   const code = e.code;
   const t = active();
   const handled = () => { e.preventDefault(); e.stopPropagation(); };
@@ -4491,8 +4298,8 @@ function onKey(e) {
     case 'KeyW': handled(); if (tabSel.size > 1) closeTabs(selectedTabs()); else if (t) closeTab(t); break;
     case 'KeyT': handled(); if (e.shiftKey) reopenClosed(); else newTab(); break;
     case 'Slash': handled(); toggleSource(); break;
-    case 'KeyH': handled(); if (e.shiftKey) historyPanel.toggle(); else openFind(true); break;
-    case 'KeyF': handled(); openFind(false); break;
+    case 'KeyH': handled(); if (e.shiftKey) historyPanel.toggle(); else openFind(); break;
+    case 'KeyF': handled(); openFind(); break;
     case 'KeyL': if (e.shiftKey) { handled(); toggleSidebar(); } break;
     case 'Digit1': if (e.shiftKey) { handled(); setSidePart('sideOutline', true); } break;
     case 'Digit3': if (e.shiftKey) { handled(); updateSettings({ sideView: 'files' }); setSidePart('sideFiles', true); } break;

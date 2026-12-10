@@ -1,0 +1,52 @@
+// Pure text helpers for Markdown: no DOM, no app state.
+
+/**
+ * Words and visible characters of a document; code blocks, images and link targets are not counted.
+ * @param {string} md
+ */
+export function countWords(md) {
+  const text = md.replace(/```[\s\S]*?```/g, ' ').replace(/!\[[^\]]*\]\([^)]*\)/g, ' ').replace(/\]\([^)]*\)/g, ' ').replace(/[#>*_`~|[\]-]/g, ' ');
+  const words = (text.match(/[\p{L}\p{N}‌'’]+/gu) || []).length;
+  const chars = text.replace(/\s/g, '').length;
+  return { words, chars };
+}
+
+/**
+ * Markdown keeps an empty line typed with Enter as «<br />». That is right inside a .md file, but
+ * pasted into Telegram or any chat it shows up as literal text: the copied plain text gets real line breaks.
+ * @param {unknown} md
+ */
+export function plainForClipboard(md) {
+  // code blocks are copied exactly; everything else loses Markdown's escapes
+  return String(md).split(/(^```[^\n]*\n[\s\S]*?^```[ \t]*$)/m).map((part, i) => (i % 2 ? part : plainText(part))).join('');
+}
+/** @param {string} md */
+function plainText(md) {
+  const BR = /^[ \t]*<br\s*\/?>[ \t]*$/i;
+  const parts = md.split(/(\n{2,})/); // blocks, with the blank lines between them kept as they are
+  let out = '';
+  let sep = '';
+  let extra = 0; // empty paragraphs between two blocks: one more blank line each
+  for (let i = 0; i < parts.length; i++) {
+    const block = parts[i] ?? '';
+    if (i % 2) { sep = block; continue; }
+    if (BR.test(block) || /^[ \t]*\\[ \t]*$/.test(block)) { extra++; continue; }
+    if (out) out += sep + '\n'.repeat(extra);
+    extra = 0;
+    out += block
+      .replace(/[ \t]*<br\s*\/?>[ \t]*/gi, '\n')
+      // a line break inside a paragraph is written «\» at the end of the line (or alone on a line)
+      .replace(/(^|[^\\])\\[ \t]*$/gm, '$1')
+      // escaped punctuation: «\*» → «*», «\\» → «\»
+      .replace(/\\([\\`*_{}[\]()#+\-.!|<>~"'=:;,?@$%&^/])/g, '$1');
+  }
+  return out;
+}
+/**
+ * An empty paragraph (an extra Enter) is copied as «<p></p>», which Telegram and many other apps drop:
+ * give it a line break so the blank line survives the paste.
+ * @param {unknown} html
+ */
+export function htmlForClipboard(html) {
+  return String(html).replace(/<p(\s[^>]*)?>\s*<\/p>/gi, (_m, attrs) => `<p${attrs || ''}><br></p>`);
+}
