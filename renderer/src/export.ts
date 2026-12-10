@@ -169,7 +169,7 @@ export async function exportDocument({ kind, layout, html, title, baseDir, align
   const force = align === 'rtl' || align === 'ltr' ? align : null;
   const doc = new DOMParser().parseFromString(`<article>${html}</article>`, 'text/html');
   doc.querySelectorAll(AUTO).forEach((n) => {
-    const c = n.cloneNode(true);
+    const c = doc.importNode(n, true);
     c.querySelectorAll('code, pre').forEach((x) => x.remove());
     // forced: lists, quotes and tables start on that side; lines keep their own direction and only align there
     const box = /^(UL|OL|BLOCKQUOTE|TABLE)$/.test(n.nodeName) || (/^(LI|TD|TH)$/.test(n.nodeName) && n.querySelector(':scope > p'));

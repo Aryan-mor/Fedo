@@ -12,9 +12,11 @@ export const THEMES = [
 // 187 extra themes (from Monkeytype), offered behind «تم‌های بیشتر»; their id in settings is «mt:<id>»
 // each theme's readable colours are worked out the first time they are needed, not at start-up;
 // the gallery and settings preview show the colours the theme will really use
-export const MORE_THEMES = MT_THEMES_RAW.map(([id, name, dark, bg, main, sub, subAlt, text, error]) => {
-  let pal = null;
-  const P = () => (pal ||= themePalette({ dark: !!dark, bg, main, sub, subAlt, text, error }));
+export const MORE_THEMES = MT_THEMES_RAW.map((row) => {
+  // [id, name, dark (0/1), then six colours]
+  const [id = '', name = '', , bg = '', main = '', sub = '', subAlt = '', text = '', error = ''] = row.map(String);
+  let pal: ReturnType<typeof themePalette> | null = null;
+  const P = () => (pal ||= themePalette({ dark: !!row[2], bg, main, sub, subAlt, text, error }));
   return {
     id: 'mt:' + id, name,
     get pal() { return P(); }, get dark() { return P().dark; }, get bg() { return P().bg; }, get main() { return P().accent; },
@@ -22,7 +24,7 @@ export const MORE_THEMES = MT_THEMES_RAW.map(([id, name, dark, bg, main, sub, su
   };
 });
 /** the app's colour variables from a theme's Monkeytype colours, every pair checked for contrast (contrast.js) */
-export function moreThemeCss(t) {
+export function moreThemeCss(t: { pal: ReturnType<typeof themePalette> }): string {
   const p = t.pal;
   const hl = Object.entries(p.hl).map(([k, c]) => `--hl-${k}: ${c};`).join(' ');
   return `:root {

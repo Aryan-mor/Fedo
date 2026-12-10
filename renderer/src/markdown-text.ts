@@ -2,9 +2,8 @@
 
 /**
  * Words and visible characters of a document; code blocks, images and link targets are not counted.
- * @param {string} md
  */
-export function countWords(md) {
+export function countWords(md: string): { words: number; chars: number } {
   const text = md.replace(/```[\s\S]*?```/g, ' ').replace(/!\[[^\]]*\]\([^)]*\)/g, ' ').replace(/\]\([^)]*\)/g, ' ').replace(/[#>*_`~|[\]-]/g, ' ');
   const words = (text.match(/[\p{L}\p{N}‌'’]+/gu) || []).length;
   const chars = text.replace(/\s/g, '').length;
@@ -14,14 +13,12 @@ export function countWords(md) {
 /**
  * Markdown keeps an empty line typed with Enter as «<br />». That is right inside a .md file, but
  * pasted into Telegram or any chat it shows up as literal text: the copied plain text gets real line breaks.
- * @param {unknown} md
  */
-export function plainForClipboard(md) {
+export function plainForClipboard(md: unknown): string {
   // code blocks are copied exactly; everything else loses Markdown's escapes
   return String(md).split(/(^```[^\n]*\n[\s\S]*?^```[ \t]*$)/m).map((part, i) => (i % 2 ? part : plainText(part))).join('');
 }
-/** @param {string} md */
-function plainText(md) {
+function plainText(md: string): string {
   const BR = /^[ \t]*<br\s*\/?>[ \t]*$/i;
   const parts = md.split(/(\n{2,})/); // blocks, with the blank lines between them kept as they are
   let out = '';
@@ -45,8 +42,7 @@ function plainText(md) {
 /**
  * An empty paragraph (an extra Enter) is copied as «<p></p>», which Telegram and many other apps drop:
  * give it a line break so the blank line survives the paste.
- * @param {unknown} html
  */
-export function htmlForClipboard(html) {
-  return String(html).replace(/<p(\s[^>]*)?>\s*<\/p>/gi, (_m, attrs) => `<p${attrs || ''}><br></p>`);
+export function htmlForClipboard(html: unknown): string {
+  return String(html).replace(/<p(\s[^>]*)?>\s*<\/p>/gi, (_m: string, attrs: string | undefined) => `<p${attrs || ''}><br></p>`);
 }

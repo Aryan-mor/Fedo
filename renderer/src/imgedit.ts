@@ -6,6 +6,8 @@ import './imgedit.css';
 import { el, ICON, modal, fa } from './ui.js';
 import { emojiPanel } from './emoji.js';
 import { t, langDir } from './i18n.js';
+import { isInside } from './dom.js';
+import type { CropBox, Drag, DrawObject, ImageEditorOptions, ImageEditorResult, TextEdit } from './imgedit-types.js';
 
 const svg = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const I = {
@@ -39,7 +41,7 @@ const SNAP = 0.045;
 const TOOLS = { pen: 'imgedit.tool.pen', arrow: 'imgedit.tool.arrow', marker: 'imgedit.tool.marker', blur: 'imgedit.tool.blur', eraser: 'imgedit.tool.eraser' };
 const SHAPES = { rect: 'imgedit.shape.rect', ellipse: 'imgedit.shape.ellipse', line: 'imgedit.shape.line', bubble: 'imgedit.shape.bubble' };
 const MODES = { crop: 'imgedit.mode.crop', draw: 'imgedit.mode.draw', text: 'imgedit.mode.text', emoji: 'imgedit.mode.emoji', shape: 'imgedit.mode.shape' };
-const RATIOS = [['free', 'imgedit.ratio.free', 0], ['orig', 'imgedit.ratio.orig', -1], ['1:1', 'imgedit.ratio.1_1', 1], ['4:3', 'imgedit.ratio.4_3', 4 / 3], ['16:9', 'imgedit.ratio.16_9', 16 / 9]];
+const RATIOS: [id: string, label: string, value: number][] = [['free', 'imgedit.ratio.free', 0], ['orig', 'imgedit.ratio.orig', -1], ['1:1', 'imgedit.ratio.1_1', 1], ['4:3', 'imgedit.ratio.4_3', 4 / 3], ['16:9', 'imgedit.ratio.16_9', 16 / 9]];
 const TIPS = {
   crop: 'imgedit.tip.crop',
   draw: 'imgedit.tip.draw',
@@ -68,7 +70,7 @@ const norm = (a, b) => ({ x: Math.min(a[0], b[0]), y: Math.min(a[1], b[1]), w: M
  *         emoji: { pins(), recent(), setPins(list), used(e) } }
  * Resolves with { bytes: Uint8Array, ext } after «ذخیره», or null when cancelled.
  */
-export async function openImageEditor(opts) {
+export async function openImageEditor(opts: ImageEditorOptions): Promise<ImageEditorResult | null> {
   const img = new Image();
   img.decoding = 'async';
   img.src = opts.src;
@@ -77,20 +79,69 @@ export async function openImageEditor(opts) {
 }
 
 class Editor {
-  constructor(img, opts, resolve) {
+  declare opts: ImageEditorOptions;
+  declare resolve: (result: ImageEditorResult | null) => void;
+  declare src: HTMLImageElement | HTMLCanvasElement;
+  declare sw: number;
+  declare sh: number;
+  declare rot: number;
+  declare flip: boolean;
+  declare W: number;
+  declare H: number;
+  declare base: HTMLCanvasElement;
+  declare blurCv: Record<number, HTMLCanvasElement> | null;
+  declare scratch: HTMLCanvasElement;
+  declare crop: CropBox;
+  declare objs: DrawObject[];
+  declare mode: string;
+  declare tool: string;
+  declare color: string;
+  declare size: number;
+  declare blurAmt: number;
+  declare ratio: string;
+  declare customs: string[];
+  declare tstyle: string;
+  declare font: string;
+  declare shapeKind: string;
+  declare shapeFill: boolean;
+  declare sel: DrawObject | null;
+  declare drag: Drag | null;
+  declare textEdit: TextEdit | null;
+  declare hist: string[];
+  declare hi: number;
+  declare ro: ResizeObserver;
+  declare cv: HTMLCanvasElement;
+  declare tip: HTMLDivElement;
+  declare stageBox: HTMLDivElement;
+  declare rows: HTMLDivElement;
+  declare undoBtn: HTMLButtonElement;
+  declare redoBtn: HTMLButtonElement;
+  declare modeBtns: Record<string, HTMLButtonElement>;
+  declare sheet: HTMLDivElement;
+  declare dock: HTMLDivElement;
+  declare colorInput: HTMLInputElement;
+  declare root: HTMLDivElement;
+  declare pop: HTMLElement | null;
+  declare popOff: (e: Event) => void;
+  declare k: number;
+  declare dpr: number;
+  declare raf: number;
+
+  constructor(img: HTMLImageElement, opts: ImageEditorOptions, resolve: (result: ImageEditorResult | null) => void) {
     this.opts = opts;
     this.resolve = resolve;
     // the source, scaled down when huge
-    let src = img;
+    let src: HTMLImageElement | HTMLCanvasElement = img;
     const big = Math.max(img.naturalWidth, img.naturalHeight);
     if (big > MAX_SIDE) {
       const k = MAX_SIDE / big;
-      src = document.createElement('canvas');
-      src.width = Math.round(img.naturalWidth * k); src.height = Math.round(img.naturalHeight * k);
-      src.getContext('2d').drawImage(img, 0, 0, src.width, src.height);
+      const scaled = document.createElement('canvas');
+      scaled.width = Math.round(img.naturalWidth * k); scaled.height = Math.round(img.naturalHeight * k);
+      scaled.getContext('2d').drawImage(img, 0, 0, scaled.width, scaled.height);
+      src = scaled;
     }
     this.src = src;
-    this.sw = src.width || src.naturalWidth; this.sh = src.height || src.naturalHeight;
+    this.sw = src.width || img.naturalWidth; this.sh = src.height || img.naturalHeight;
     this.rot = 0; this.flip = false;
     this.buildBase();
     this.crop = { x: 0, y: 0, w: this.W, h: this.H };
@@ -204,7 +255,7 @@ class Editor {
   }
   undo() { if (this.textEdit) this.endText(); if (this.hi > 0) { this.hi--; this.restore(this.hist[this.hi]); this.afterChange(true); } }
   redo() { if (this.hi < this.hist.length - 1) { this.hi++; this.restore(this.hist[this.hi]); this.afterChange(true); } }
-  afterChange(relayout) {
+  afterChange(relayout?) {
     this.undoBtn.classList.toggle('off', this.hi === 0);
     this.redoBtn.classList.toggle('off', this.hi >= this.hist.length - 1);
     this.undoBtn.setAttribute('aria-disabled', String(this.hi === 0));
@@ -254,7 +305,7 @@ class Editor {
     this.cv.addEventListener('pointercancel', (e) => this.up(e));
     this.cv.addEventListener('dblclick', (e) => this.dbl(e));
     this.root.addEventListener('contextmenu', (e) => e.preventDefault());
-    this.root.addEventListener('pointerdown', (e) => { if (this.textEdit && !this.textEdit.box.contains(e.target) && e.target !== this.cv) this.endText(); });
+    this.root.addEventListener('pointerdown', (e) => { if (this.textEdit && !isInside(this.textEdit.box, e.target) && e.target !== this.cv) this.endText(); });
     requestAnimationFrame(() => this.root.classList.add('in'));
   }
 
@@ -296,7 +347,7 @@ class Editor {
       return b;
     }));
   }
-  ib(icon, label, on, run, named) {
+  ib(icon, label, on, run, named?) {
     const b = el('button', { class: 'ie-ib' + (on ? ' on' : '') + (on && named ? ' named' : ''), type: 'button', 'aria-label': label, title: label, 'aria-pressed': String(!!on) },
       el('span', { class: 'ic', html: icon }), on && named ? el('span', {}, label) : null);
     b.addEventListener('click', run);
@@ -351,7 +402,7 @@ class Editor {
         this.seg([['0', t('imgedit.shapeOutline')], ['1', t('imgedit.shapeFilled')]], this.shapeFill ? '1' : '0', (id) => { this.shapeFill = id === '1'; this.applyToSel({ fill: this.shapeFill }); this.renderRows(); })));
     }
   }
-  pickColor(hex, live) {
+  pickColor(hex, live?) {
     this.color = hex;
     this.applyToSel({ color: hex });
     if (this.textEdit) { this.textEdit.o.color = hex; this.styleTextBox(); }
@@ -383,7 +434,7 @@ class Editor {
       thumb.style.width = thumb.style.height = d + 'px';
     };
     inp.addEventListener('input', () => {
-      let t = inp.value / 1000;
+      let t = Number(inp.value) / 1000;
       for (let i = 0; i < SIZES.length; i++) { const stop = i / (SIZES.length - 1); if (Math.abs(t - stop) < SNAP) t = stop; }
       this.size = t;
       place();
@@ -425,7 +476,7 @@ class Editor {
     pop.style.left = Math.max(8, Math.min(window.innerWidth - pop.offsetWidth - 8, a.right - pop.offsetWidth)) + 'px';
     pop.style.top = Math.max(8, a.top - top - pop.offsetHeight - 10) + 'px';
     this.pop = pop;
-    this.popOff = (e) => { if (!pop.contains(e.target) && !anchor.contains(e.target)) this.closePop(); };
+    this.popOff = (e) => { if (!isInside(pop, e.target) && !isInside(anchor, e.target)) this.closePop(); };
     setTimeout(() => document.addEventListener('pointerdown', this.popOff, true), 0);
   }
   closePop() {
@@ -683,7 +734,7 @@ class Editor {
       if (this.tool === 'eraser') { this.drag = { kind: 'erase', removed: 0 }; this.erase(p); return; }
       if (this.tool === 'arrow') { const o = { type: 'arrow', color: this.color, w: this.strokeW(), a: p, b: p }; this.objs.push(o); this.drag = { kind: 'new', o }; return; }
       const w = this.tool === 'marker' ? this.strokeW() * 3 : this.tool === 'blur' ? Math.max(this.strokeW() * 4, 18 / this.k) : this.strokeW();
-      const o = { type: 'stroke', tool: this.tool, color: this.color, w, pts: [p] };
+      const o: DrawObject = { type: 'stroke', tool: this.tool, color: this.color, w, pts: [p] };
       if (this.tool === 'blur') o.amt = this.blurAmt;
       this.objs.push(o);
       this.drag = { kind: 'new', o, shift: e.shiftKey };
@@ -828,7 +879,7 @@ class Editor {
   }
 
   // ---------- text editing (an editable box over the canvas) ----------
-  startText(p, existing) {
+  startText(p, existing?) {
     const o = existing || { type: 'text', text: '', x: p[0], y: p[1], size: 30 / this.k, color: this.color, bg: this.tstyle, font: this.font };
     if (!existing) this.objs.push(o);
     o._editing = true;
@@ -932,7 +983,7 @@ class Editor {
     if (type === 'image/jpeg') { x.fillStyle = '#FFFFFF'; x.fillRect(0, 0, w, h); }
     x.setTransform(1, 0, 0, 1, -c.x, -c.y);
     this.renderScene(x, w, h, 1);
-    const blob = await new Promise((r) => out.toBlob(r, type, 0.92));
+    const blob = await new Promise<Blob>((r) => out.toBlob(r, type, 0.92));
     const bytes = new Uint8Array(await blob.arrayBuffer());
     this.close({ bytes, ext: type === 'image/png' && !['png'].includes(ext) ? 'png' : ext });
   }

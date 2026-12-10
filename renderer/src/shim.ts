@@ -1,4 +1,6 @@
 // In-memory stand-in for the Electron bridge, used only when the UI runs in a normal browser (tests).
+import { VersionId } from './ids.js';
+
 export function installShim() {
   const files = new Map();
   const hist = new Map();
@@ -15,7 +17,8 @@ export function installShim() {
   let saveAnswer = '/docs/new.md';
   window.__nv = { files, hist, drafts, emit, setUpdate: (u) => { window.__upd = u; emit('update-state', u); }, setSaveAnswer: (p) => { saveAnswer = p; } };
   const hash = (s) => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) | 0; return h; };
-  window.api = {
+  // only the calls the browser run needs; the full contract is FedoApi (globals.d.ts)
+  const api: Partial<FedoApi> = {
     closeNow: async () => { window.__closed = true; },
     setTitle: async () => {}, devtools: async () => {}, fullscreen: async () => {}, zoom: async () => {},
     find: async () => {}, stopFind: async () => {}, onFound: on('found'),
@@ -40,7 +43,7 @@ export function installShim() {
       const h = hash(content);
       const last = list[list.length - 1];
       if (last && last.hash === h) return { skipped: true, id: last.id };
-      const id = 'v' + Math.random().toString(36).slice(2, 8);
+      const id = VersionId.parse('v' + Math.random().toString(36).slice(2, 8));
       list.push({ id, time: Date.now(), kind, label: label || '', size: content.length, hash: h, content });
       hist.set(p, list);
       return { id };
@@ -77,7 +80,7 @@ export function installShim() {
       const ai = window.__ai || {};
       window.__aiJobs = [...(window.__aiJobs || []), { cfg, job }];
       const r = ai.reply ? ai.reply(job) : 'OK';
-      if (r && r.error) { setTimeout(() => emit('ai-chunk', id, { error: r.error }), 10); return; }
+      if (typeof r === 'object' && r && r.error) { setTimeout(() => emit('ai-chunk', id, { error: r.error }), 10); return; }
       const parts = String(r).match(/[\s\S]{1,12}/g) || [''];
       let i = 0;
       const tick = () => {
@@ -93,6 +96,7 @@ export function installShim() {
     aiMarksSave: async (p, m) => { window.__marks = { ...(window.__marks || {}), [p]: m }; },
     aiMarksMove: async (a, b, keep) => { const m = window.__marks || {}; if (m[a]) { m[b] = m[a]; if (!keep) delete m[a]; } },
   };
+  Object.assign(window, { api });
   // anything newer than this stand-in: listeners register, other calls resolve to nothing
   window.api = new Proxy(window.api, { get: (o, k) => (k in o ? o[k] : typeof k === 'string' && /^on[A-Z]/.test(k) ? on(k) : async () => undefined) });
 }

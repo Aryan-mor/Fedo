@@ -1,0 +1,29 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitReturns": true
+  },
+  "include": [],
+  "files": [
+    "renderer/src/globals.d.ts",
+    "renderer/src/contrast.ts",
+    "renderer/src/default-settings.ts",
+    "renderer/src/dom.ts",
+    "renderer/src/fedora-types.ts",
+    "renderer/src/fonts.ts",
+    "renderer/src/fuzzy.ts",
+    "renderer/src/i18n.ts",
+    "renderer/src/i18n/en.ts",
+    "renderer/src/i18n/fa.ts",
+    "renderer/src/ids.ts",
+    "renderer/src/imgedit-types.ts",
+    "renderer/src/kbdlang.ts",
+    "renderer/src/markdown-text.ts",
+    "renderer/src/textcolor.ts",
+    "renderer/src/theme-catalog.ts",
+    "renderer/src/types.ts",
+    "renderer/src/typing.ts"
+  ]
+}

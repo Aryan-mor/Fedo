@@ -1,19 +1,33 @@
+import { readFileSync } from 'node:fs';
 import js from '@eslint/js';
 import { defineConfig, globalIgnores } from 'eslint/config';
-import { createNodeResolver, importX } from 'eslint-plugin-import-x';
+import { createTypeScriptImportResolver } from 'eslint-import-resolver-typescript';
+import { importX } from 'eslint-plugin-import-x';
 import globals from 'globals';
+import tseslint from 'typescript-eslint';
+
+// tsconfig.strict.json is the one list of strict files; the type-aware rules follow it.
+const strictFiles = JSON.parse(readFileSync(new URL('tsconfig.strict.json', import.meta.url), 'utf8'))
+  .files.filter((file) => !file.endsWith('.d.ts'));
+
+const unusedVars = { argsIgnorePattern: '^_', varsIgnorePattern: '^_', ignoreRestSiblings: true, caughtErrors: 'none' };
 
 export default defineConfig([
   globalIgnores(['dist/**', 'release/**']),
   js.configs.recommended,
 
-  { files: ['renderer/**/*.js'], languageOptions: { globals: globals.browser } },
+  { files: ['renderer/**/*.ts'], languageOptions: { globals: globals.browser } },
   { files: ['electron/**/*.js', 'build/**/*.js'], languageOptions: { sourceType: 'commonjs', globals: globals.node } },
   { files: ['*.mjs'], languageOptions: { globals: globals.node } },
 
   {
     plugins: { 'import-x': importX },
-    settings: { 'import-x/resolver-next': [createNodeResolver()] },
+    // the plugin has to parse the imported .ts files too, or no-cycle silently skips them
+    settings: {
+      ...importX.flatConfigs.typescript.settings,
+      'import-x/resolver': undefined,
+      'import-x/resolver-next': [createTypeScriptImportResolver({ project: './tsconfig.json' })],
+    },
     rules: {
       eqeqeq: ['error', 'always', { null: 'ignore' }],
       'no-var': 'error',
@@ -22,7 +36,7 @@ export default defineConfig([
       'no-else-return': 'error',
       'no-console': ['error', { allow: ['info', 'warn', 'error'] }],
       'no-warning-comments': ['error', { terms: ['todo!', 'fixme'], location: 'start' }],
-      'no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_', ignoreRestSiblings: true, caughtErrors: 'none' }],
+      'no-unused-vars': ['error', unusedVars],
       // `catch {}` is used on purpose around optional browser and file APIs
       'no-empty': ['error', { allowEmptyCatch: true }],
       // the Persian/Arabic ranges contain U+FEFF literally
@@ -35,13 +49,40 @@ export default defineConfig([
     },
   },
 
-  // Temporary: pull request #7 rewrites the import block of editor.js. Once it is merged, move the
+  // every TypeScript file: no `any`, no `@ts-ignore`, type-only imports marked as such
+  {
+    files: ['**/*.ts'],
+    extends: [tseslint.configs.recommended],
+    rules: {
+      'no-unused-vars': 'off',
+      '@typescript-eslint/no-unused-vars': ['error', unusedVars],
+      '@typescript-eslint/consistent-type-imports': ['error', { disallowTypeAnnotations: false }],
+      // `ready && run()` is the existing style for optional calls
+      '@typescript-eslint/no-unused-expressions': ['error', { allowShortCircuit: true, allowTernary: true }],
+      '@typescript-eslint/no-non-null-assertion': 'error',
+    },
+  },
+
+  // strict files additionally get the rules that read type information
+  {
+    files: strictFiles,
+    extends: [tseslint.configs.strictTypeChecked],
+    languageOptions: { parserOptions: { project: './tsconfig.strict.json', tsconfigRootDir: import.meta.dirname } },
+    rules: {
+      '@typescript-eslint/no-unused-vars': ['error', unusedVars],
+      '@typescript-eslint/restrict-template-expressions': ['error', { allowNumber: true }],
+      '@typescript-eslint/switch-exhaustiveness-check': 'error',
+      '@typescript-eslint/no-shadow': 'error',
+    },
+  },
+
+  // Temporary: pull request #7 rewrites the import block of editor.ts. Once it is merged, move the
   // imports to the top, drop the two unused ones and delete this override.
   {
-    files: ['renderer/src/editor.js'],
+    files: ['renderer/src/editor.ts'],
     rules: {
       'import-x/first': 'off',
-      'no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^(_|Transaction$|searchKeymap$)', caughtErrors: 'none' }],
+      '@typescript-eslint/no-unused-vars': ['error', { ...unusedVars, varsIgnorePattern: '^(_|Transaction$|searchKeymap$)' }],
     },
   },
 ]);

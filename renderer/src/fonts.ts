@@ -9,13 +9,13 @@ export const FONTS = [
   { id: 'Noto Naskh Arabic', get name() { return tr('font.naskh'); } },
 ].filter((f) => !f.optional || (window.__nvFonts || []).includes(f.id));
 
-let systemFonts = null;
+let systemFonts: Promise<string[]> | null = null;
 /**
  * The Windows font list; asked once and shared, since the first query can take a while.
  * Chromium only answers it during a click or key press, so a refused (empty) answer is not kept:
  * the next call, from a click, asks again.
  */
-export function loadSystemFonts() {
+export function loadSystemFonts(): Promise<string[]> {
   if (!systemFonts) {
     const p = (async () => {
       try {
@@ -24,15 +24,15 @@ export function loadSystemFonts() {
       } catch { return []; }
     })();
     systemFonts = p;
-    p.then((list) => { if (!list.length && systemFonts === p) systemFonts = null; });
+    void p.then((list) => { if (!list.length && systemFonts === p) systemFonts = null; });
   }
   return systemFonts;
 }
-export const fontStack = (id, fallback) => `'${id.replace(/'/g, '')}', ${fallback}`;
+export const fontStack = (id: string, fallback: string): string => `'${id.replace(/'/g, '')}', ${fallback}`;
 export const DEFAULT_EN_FONT = 'Inter';
 /** a copy of a Persian font limited to Persian letters ("NvFa-…"), so an English font with its own Persian
  *  letters (Segoe UI, Arial…) never draws the Persian text; bundled fonts have one already (main.js) */
-export function faOnly(family) {
+export function faOnly(family: string): string {
   const faces = window.__nvFaFaces || new Set();
   if (!faces.has(family)) {
     try {

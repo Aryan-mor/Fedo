@@ -4,31 +4,38 @@
 // WCAG contrast and, when short, only the lightness of the foreground is nudged until it passes,
 // so each theme keeps its own hue and character.
 
-const hexRgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
-const rgbHex = (a) => '#' + a.map((x) => Math.round(Math.max(0, Math.min(255, x))).toString(16).padStart(2, '0')).join('');
+type Rgb = [number, number, number];
+const hexRgb = (h: string): Rgb => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+const rgbHex = (a: number[]): string => '#' + a.map((x) => Math.round(Math.max(0, Math.min(255, x))).toString(16).padStart(2, '0')).join('');
 
-export const lum = (hex) => {
-  const v = hexRgb(hex).map((c) => c / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
-  return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
+const linear = (channel: number): number => {
+  const c = channel / 255;
+  return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+};
+export const lum = (hex: string): number => {
+  const [r, g, b] = hexRgb(hex);
+  return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
 };
 /** a pct% of colour a mixed into b, like CSS color-mix(in srgb, a pct%, b) */
-export const mix = (a, pct, b) => {
-  const A = hexRgb(a), B = hexRgb(b);
-  return rgbHex(A.map((x, i) => x * pct / 100 + B[i] * (1 - pct / 100)));
+export const mix = (a: string, pct: number, b: string): string => {
+  const [ar, ag, ab] = hexRgb(a);
+  const [br, bg, bb] = hexRgb(b);
+  const blend = (x: number, y: number) => x * pct / 100 + y * (1 - pct / 100);
+  return rgbHex([blend(ar, br), blend(ag, bg), blend(ab, bb)]);
 };
-export const contrast = (a, b) => {
+export const contrast = (a: string, b: string): number => {
   const x = lum(a), y = lum(b);
   return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
 };
 /** black or white, whichever reads better on c */
-export const onColor = (c) => (contrast('#141414', c) >= contrast('#ffffff', c) ? '#141414' : '#ffffff');
+export const onColor = (c: string): string => (contrast('#141414', c) >= contrast('#ffffff', c) ? '#141414' : '#ffffff');
 
 /**
  * fg moved the least distance towards black or white (`pole`, else whichever helps more) so that
  * it reaches `min` against every colour in `bgs`. Returned unchanged when it already passes.
  */
-export function ensure(fg, bgs, min, pole) {
-  const worst = (c) => Math.min(...bgs.map((b) => contrast(c, b)));
+export function ensure(fg: string, bgs: string[], min: number, pole?: string): string {
+  const worst = (c: string) => Math.min(...bgs.map((b) => contrast(c, b)));
   if (worst(fg) >= min) return fg;
   pole = pole || (worst('#000000') >= worst('#ffffff') ? '#000000' : '#ffffff');
   if (worst(pole) < min) return pole; // cannot pass: the strongest available
@@ -46,7 +53,16 @@ const HL_DARK = { keyword: '#ff7b72', string: '#a5d6ff', number: '#79c0ff', comm
 
 /** the app's colours for one Monkeytype theme, every text/background pair readable */
 const FG_MIN = 5.5; // body text: comfortably above WCAG AA (4.5)
-export function themePalette(t) {
+export interface ThemeColors {
+  dark?: boolean;
+  bg: string;
+  main: string;
+  sub: string;
+  subAlt: string;
+  text: string;
+  error: string;
+}
+export function themePalette(t: ThemeColors) {
   // light text on a dark page or dark text on a light one: every foreground moves the same way,
   // away from the page, so a theme with cream text keeps cream text
   let lightText = lum(t.text) >= lum(t.bg);
@@ -62,7 +78,7 @@ export function themePalette(t) {
     else { lightText = !lightText; up = down; }
     fg = ensure(t.text, [bg], FG_MIN, up);
   }
-  const ens = (c, bgs, min) => ensure(c, bgs, min, up);
+  const ens = (c: string, bgs: string[], min: number) => ensure(c, bgs, min, up);
   // panels and code blocks use subAlt when the text stays readable on it, else a tint of the page
   let panel = t.subAlt;
   if (contrast(fg, panel) < 4.5 || contrast(panel, bg) < 1.04) panel = mix(fg, 7, bg);

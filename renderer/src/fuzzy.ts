@@ -1,9 +1,7 @@
 /**
  * How well `q` (lower case) matches `text`; 0 means no match.
- * @param {string} q
- * @param {string} text
  */
-export function fuzzyScore(q, text) {
+export function fuzzyScore(q: string, text: string): number {
   // every query letter must appear in order; contiguous runs and word starts score higher
   if (!q) return 1;
   text = text.toLowerCase();

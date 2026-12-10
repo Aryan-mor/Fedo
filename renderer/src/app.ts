@@ -27,16 +27,20 @@ import { buildRegex, pmEngine, cmEngine, pmCollectEdits, pmApplyEdits, PRESETS }
 import { EditorState as CMState } from '@codemirror/state';
 import { exportDocument, EXPORT_THEMES } from './export.js';
 import { t as tr, setLang, getLang, langDir, langLocale, UI_LANGS } from './i18n.js';
+import { closestFrom, isInside } from './dom.js';
+import { TabId, newDraftId, newGroupId } from './ids.js';
+import type { GroupId } from './ids.js';
+import type { NewTabOptions, OutlineState, SaveChoice, SessionWindow, Settings, SplitState, Tab, TabGroup, UpdateState } from './types.js';
 import { el, ICON, showMenu, closeMenu, modal, toast, saveToast, kbd, fa, basename, dirname, relTime, plusValMinus, rtlFirst } from './ui.js';
 
 const api = window.api;
-const $ = (s) => document.querySelector(s);
+const $ = <E extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<E>(selector);
 
 const docDefaults = () => ({ ...FEDO_DOC, ...(settings.userDefaults || {}) });
-let settings = { ...DEFAULTS };
+let settings: Settings = { ...DEFAULTS };
 let customThemes = [];
-const tabs = [];
-let activeId = null;
+const tabs: Tab[] = [];
+let activeId: TabId | null = null;
 let seq = 0;
 const closedStack = [];
 let historyPanel;
@@ -138,10 +142,11 @@ function buildLayout() {
   const sheet2 = el('div', { id: 'sheet2', hidden: true }, splitHead('b'), el('div', { id: 'editors2' }), splitPicker(), el('div', { class: 'st-mini', 'data-side': 'b' }));
   const divider = el('div', { id: 'split-dv', hidden: true, role: 'separator', 'aria-orientation': 'vertical', 'aria-label': tr('split.dividerLabel'), title: tr('split.dividerTip') }, el('i'));
   setupDivider(divider);
-  for (const [sh, side] of [[sheet, 'a'], [sheet2, 'b']]) {
+  const sides: [HTMLElement, string][] = [[sheet, 'a'], [sheet2, 'b']];
+  for (const [sh, side] of sides) {
     // working in one side makes it the active document
     sh.addEventListener('pointerdown', (e) => {
-      if (!document.body.classList.contains('split-on') || !split || e.target.closest('.split-head')) return;
+      if (!document.body.classList.contains('split-on') || !split || closestFrom(e.target, '.split-head')) return;
       const id = side === 'a' ? split.a : split.b;
       if (id != null && id !== activeId) activateTab(id, { keepFocus: true });
     }, true);
@@ -200,7 +205,7 @@ const DIR_SEG = [
 ];
 function paintDirSeg(t) {
   const a = t ? tabAlign(t) : 'auto';
-  document.querySelectorAll('#st-dir .sg').forEach((b) => { const on = b.dataset.v === a; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); });
+  document.querySelectorAll<HTMLElement>('#st-dir .sg').forEach((b) => { const on = b.dataset.v === a; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); });
 }
 // Three modes per tab: 'rtl' (every line starts on the right), 'auto' (by each line's text) and 'ltr'.
 // A tab without its own choice follows the setting. Code blocks in a programming language always stay LTR.
@@ -238,17 +243,17 @@ function dropTabMeta(id) {
   settings.draftMeta = meta; persistSettings();
 }
 
-async function newTab({ path = null, content = '', activate = true, mode = 'wysiwyg', mtime = 0, index, draftId, align = null, title = null, group = null } = {}) {
-  const id = ++seq;
+async function newTab({ path = null, content = '', activate = true, mode = 'wysiwyg', mtime = 0, index, draftId, align = null, title = null, group = null }: NewTabOptions = {}) {
+  const id = TabId.parse(++seq);
   const wys = el('div', { class: 'wysiwyg' });
   const src = el('div', { class: 'source' });
   const pane = el('div', { class: 'pane' }, wys, src);
   $('#editors').append(pane);
-  const t = {
+  const t: Tab = {
     id, path, pane, wys, src, mode: 'wysiwyg', md: content, baseline: content, diskContent: content,
     dirty: false, crepe: null, cm: null, mtime, untitledN: path ? 0 : untitledName(), align: DIR_MODES.includes(align) ? align : null, title: path ? null : title || null,
     lastSnap: content, lastSnapTime: Date.now(), saveTimer: null,
-    draftId: path ? null : draftId || 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+    draftId: path ? null : draftId || newDraftId(),
     // set before the tab is first drawn, so a group being restored is never seen empty (and dropped)
     groupId: group && groups.has(group) ? group : null,
   };
@@ -262,7 +267,7 @@ async function newTab({ path = null, content = '', activate = true, mode = 'wysi
     // right-click outside the current selection moves the caret there first (like Typora)
     const hit = v.posAtCoords({ left: e.clientX, top: e.clientY });
     const { from, to } = v.state.selection;
-    if (hit && (hit.pos < from || hit.pos > to) && !e.target.closest('.cm-editor')) {
+    if (hit && (hit.pos < from || hit.pos > to) && !closestFrom(e.target, '.cm-editor')) {
       try { v.dispatch(v.state.tr.setSelection(TextSelection.near(v.state.doc.resolve(hit.pos)))); } catch {}
     }
     if (t.locked) {
@@ -274,7 +279,7 @@ async function newTab({ path = null, content = '', activate = true, mode = 'wysi
       ], e.clientX, e.clientY);
       return;
     }
-    const imgBlk = e.target.closest('.milkdown-image-block, .milkdown-image-inline');
+    const imgBlk = closestFrom(e.target, '.milkdown-image-block, .milkdown-image-inline');
     if (imgBlk && imgBlk.querySelector('img') && openImageMenu(t, imgBlk, e.clientX, e.clientY)) return;
     openEditorMenu(t.crepe, e.clientX, e.clientY, { insertImage: () => insertImageFromDisk(t), edit: (op) => api.edit(op), color: colorTools(t), emoji: emojiTools(), copyPlain: () => copyPlainText(t),
       ai: aiOn(settings) ? { icon: aiIconHTML(settings), name: aiName(settings), run: () => openFedora(t) } : null,
@@ -282,12 +287,12 @@ async function newTab({ path = null, content = '', activate = true, mode = 'wysi
   });
   // image editor: an «ویرایش» button on hover, and double-click, open it
   wys.addEventListener('mouseover', (e) => {
-    const blk = e.target.closest && e.target.closest('.milkdown-image-block');
+    const blk = closestFrom(e.target, '.milkdown-image-block');
     if (blk) addImageEditButton(t, blk);
   });
   wys.addEventListener('dblclick', (e) => {
-    const blk = e.target.closest && e.target.closest('.milkdown-image-block');
-    if (!blk || !e.target.closest('img') || settings.extImage === false) return;
+    const blk = closestFrom(e.target, '.milkdown-image-block');
+    if (!blk || !closestFrom(e.target, 'img') || settings.extImage === false) return;
     const info = imageInfo(t, blk);
     if (info && info.kind === 'file') { e.preventDefault(); e.stopPropagation(); editImage(t, blk); }
   }, true);
@@ -296,7 +301,7 @@ async function newTab({ path = null, content = '', activate = true, mode = 'wysi
   wys.addEventListener('mousedown', (e) => { altDown = e.button === 0 && e.altKey ? { x: e.clientX, y: e.clientY } : null; }, true);
   const altTranslateOn = () => settings.extTranslate !== false && settings.trAltClick !== false && t.mode === 'wysiwyg';
   wys.addEventListener('dblclick', (e) => {
-    if (!e.altKey || !altTranslateOn() || (e.target.closest && e.target.closest('.milkdown-image-block, .cm-editor'))) return;
+    if (!e.altKey || !altTranslateOn() || (closestFrom(e.target, '.milkdown-image-block, .cm-editor'))) return;
     setTimeout(() => translateSelection(t), 0);
   });
   wys.addEventListener('mouseup', (e) => {
@@ -315,7 +320,7 @@ async function newTab({ path = null, content = '', activate = true, mode = 'wysi
     if (e.button !== 0) return;
     const v = getView(t.crepe);
     const pmDom = v.dom;
-    if (e.target !== pmDom && e.target !== wys && !e.target.classList.contains('milkdown')) return;
+    if (e.target !== pmDom && e.target !== wys && !(e.target instanceof Element && e.target.classList.contains('milkdown'))) return;
     const last = pmDom.lastElementChild;
     if (!last || e.clientY <= last.getBoundingClientRect().bottom) return;
     e.preventDefault();
@@ -331,7 +336,7 @@ async function newTab({ path = null, content = '', activate = true, mode = 'wysi
   });
   wys.addEventListener('keydown', (e) => {
     if (e.key !== 'Backspace' || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || t.locked) return;
-    if (e.target.closest && e.target.closest('.cm-editor')) return;
+    if (closestFrom(e.target, '.cm-editor')) return;
     if (headingBackspace(getView(t.crepe))) { e.preventDefault(); e.stopPropagation(); }
   }, true);
   installClickScrollGuard(t);
@@ -339,7 +344,7 @@ async function newTab({ path = null, content = '', activate = true, mode = 'wysi
   // Ctrl+click opens links
   wys.addEventListener('click', (e) => {
     if (!(e.ctrlKey || e.metaKey)) return;
-    const a = e.target.closest('a[href]');
+    const a = closestFrom(e.target, 'a[href]');
     if (!a || a.closest('.cm-editor')) return;
     e.preventDefault(); e.stopPropagation();
     openLink(t, a.getAttribute('href'));
@@ -380,7 +385,7 @@ function editorHooks(t) {
 }
 // code block «کپی» turns into «کپی شد» for two seconds, then back
 document.addEventListener('click', (e) => {
-  const b = e.target.closest && e.target.closest('.milkdown-code-block .copy-button');
+  const b: (HTMLElement & { _nvT?: number }) | null = closestFrom(e.target, '.milkdown-code-block .copy-button');
   if (!b) return;
   b.classList.add('nv-copied');
   clearTimeout(b._nvT);
@@ -403,7 +408,7 @@ initFedora({
   // a tab made from another one (assistant outputs): right after it, the two in one group
   newTabBeside: async (src, opts) => {
     if (!src.groupId || !groups.has(src.groupId)) {
-      const g = { id: 'g' + Date.now().toString(36), name: '', color: nextColor(), collapsed: false };
+      const g = { id: newGroupId(), name: '', color: nextColor(), collapsed: false };
       groups.set(g.id, g);
       src.groupId = g.id;
     }
@@ -480,7 +485,7 @@ async function uploadImage(t, file) {
 function contentChanged(t, md) {
   t.md = md;
   noteDocChange(t);
-  noteChangeForName(t);
+  noteChangeForName();
   const wasDirty = t.dirty;
   t.dirty = t.md !== t.baseline;
   if (wasDirty !== t.dirty) { renderTabs(); updateTitle(); }
@@ -547,7 +552,7 @@ export const GROUP_COLORS = [
   gColor('cyan', 'color.cyan', '#0E9F8E'), gColor('yellow', 'color.yellow', '#B7791F'),
   gColor('grey', 'color.gray', '#6E6E78'),
 ];
-const groups = new Map(); // id -> { id, name, color, collapsed }
+const groups = new Map<GroupId, TabGroup>();
 const colorOf = (g) => (GROUP_COLORS.find((c) => c.id === g.color) || GROUP_COLORS[0]).c;
 /** a group's name colour, made readable on the bar of the extra themes (the built-in ones are already) */
 function groupText(g) {
@@ -575,7 +580,7 @@ function normalizeGroups() {
   for (const id of [...groups.keys()]) if (!tabs.some((t) => t.groupId === id)) groups.delete(id);
 }
 async function addToNewGroup(t) {
-  const g = { id: 'g' + Date.now().toString(36), name: '', color: nextColor(), collapsed: false };
+  const g = { id: newGroupId(), name: '', color: nextColor(), collapsed: false };
   groups.set(g.id, g);
   t.groupId = g.id;
   normalizeGroups(); renderTabs(); saveSessionSoon();
@@ -615,7 +620,7 @@ function groupMenuAt(g) {
 }
 
 // ---------- several tabs selected (Ctrl / Shift + click) ----------
-const tabSel = new Set(); // tab ids; a selection counts from two tabs up
+const tabSel = new Set<TabId>(); // a selection counts from two tabs up
 const selectedTabs = () => (tabSel.size > 1 ? tabs.filter((t) => tabSel.has(t.id)) : []);
 function clearTabSel() { if (tabSel.size) { tabSel.clear(); renderTabs(); } }
 function selectClick(t, e) {
@@ -657,7 +662,7 @@ function multiTabMenu(list, x, y) {
   showMenu([
     { header: tr('tabs.selectedCount', { n: fa(n) }) },
     { icon: ICON.group, label: tr('tabs.addToNewGroup'), run: () => {
-      const g = { id: 'g' + Date.now().toString(36), name: '', color: nextColor(), collapsed: false };
+      const g = { id: newGroupId(), name: '', color: nextColor(), collapsed: false };
       groups.set(g.id, g);
       each((t) => { t.groupId = g.id; })();
       groupMenuAt(g);
@@ -699,7 +704,7 @@ function tabNode(t, vertical) {
     // pressing a selected tab keeps the selection for a drag; a plain click (no drag) ends it
     if (inSel) dragState.collapse = true;
   });
-  node.addEventListener('dblclick', (e) => { if (!e.target.closest('.t-close')) startRename(t); });
+  node.addEventListener('dblclick', (e) => { if (!closestFrom(e.target, '.t-close')) startRename(t); });
   node.addEventListener('auxclick', (e) => { if (e.button === 1) closeTab(t); });
   node.addEventListener('contextmenu', (e) => {
     e.preventDefault();
@@ -760,7 +765,7 @@ async function commitRename(t, value, ext) {
   if (newBase === basename(old)) { renderTabs(); return; }
   const sep = old.includes('\\') ? '\\' : '/';
   const target = dirname(old).replace(/[\\/]+$/, '') + sep + newBase;
-  const r = await api.renameFile(old, target).catch((e) => ({ ok: false, error: String(e && e.message || e) }));
+  const r = await api.renameFile(old, target).catch((e): { ok: boolean; exists?: boolean; error?: string } => ({ ok: false, error: String(e && e.message || e) }));
   if (!r || !r.ok) {
     toast(r && r.exists ? tr('toast.fileExistsInFolder', { name: newBase }) : (r && r.error ? tr('toast.renameFailedErr', { err: r.error }) : tr('toast.renameFailed')), 'err');
     renderTabs();
@@ -785,7 +790,7 @@ let dragState = null;
 /** where a dragged tab would land among the tabs of this window, for a point in window coordinates */
 function dropSlot(x, y) {
   const vertical = vertTabsOn();
-  const nodes = [...document.querySelectorAll(vertical ? '#vtabs-list .tab:not(.drop-ghost)' : '#tabs .tab:not(.drop-ghost)')];
+  const nodes = [...document.querySelectorAll<HTMLElement>(vertical ? '#vtabs-list .tab:not(.drop-ghost)' : '#tabs .tab:not(.drop-ghost)')];
   if (!nodes.length) return { index: tabs.length };
   const rtl = getComputedStyle($(vertical ? '#vtabs-list' : '#tabs')).direction === 'rtl';
   for (const n of nodes) {
@@ -874,14 +879,14 @@ window.addEventListener('pointermove', (e) => {
     ds.mode = 'tearing'; tearOff(e); return;
   }
   const under = document.elementFromPoint(e.clientX, e.clientY);
-  const chip = under?.closest('.tgroup, .vgroup');
+  const chip = under?.closest<HTMLElement>('.tgroup, .vgroup');
   if (chip) { clearDropMarks(); chip.classList.add('drag-over'); ds.chip = chip; markJoin(chip.dataset.gid); return; }
   ds.chip = null;
   const slot = dropSlot(e.clientX, e.clientY);
   markSlot(slot);
   // the group it will end up in: the group of the tab under the pointer, anywhere on that tab;
   // over one of the moving tabs, groups stay as they are; between tabs, the tab it lands before decides
-  const overNode = under?.closest('.tab');
+  const overNode = under?.closest<HTMLElement>('.tab');
   const over = overNode ? tabs.find((x) => x.id === Number(overNode.dataset.id)) : null;
   if (over && ds.list.includes(over)) ds.join = undefined;
   else if (over) ds.join = over.groupId || null;
@@ -1008,7 +1013,7 @@ function renderTabs() {
 }
 $('#app') && document.addEventListener('wheel', (e) => {
   const box = $('#tabs');
-  if (box && box.contains(e.target) && Math.abs(e.deltaY) > Math.abs(e.deltaX)) { box.scrollLeft -= e.deltaY; e.preventDefault(); }
+  if (box && isInside(box, e.target) && Math.abs(e.deltaY) > Math.abs(e.deltaX)) { box.scrollLeft -= e.deltaY; e.preventDefault(); }
 }, { passive: false });
 
 function activateTab(id, { keepFocus = false } = {}) {
@@ -1023,7 +1028,7 @@ function activateTab(id, { keepFocus = false } = {}) {
   for (const x of tabs) x.pane.classList.toggle('active', x.id === id);
   applySplit();
   // only flip classes here: rebuilding the tab bar mid-click would swallow clicks and drags
-  const nodes = document.querySelectorAll('#tabs .tab, #vtabs-list .tab');
+  const nodes = document.querySelectorAll<HTMLElement>('#tabs .tab, #vtabs-list .tab');
   if (nodes.length === tabs.length && !(t.groupId && groups.get(t.groupId)?.collapsed)) {
     nodes.forEach((n) => n.classList.toggle('active', Number(n.dataset.id) === id));
     const act = document.querySelector('#tabs .tab.active, #vtabs-list .tab.active');
@@ -1066,8 +1071,7 @@ const SWAP_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" st
 const SPLIT_MIN = 360, SPLIT_MIN_H = 240;
 const DOTS_ICON = '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="6" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="18" cy="12" r="1.4"/></svg>';
 const STACK_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M3 12h18"/></svg>';
-/** { a: the document on the right, b: the one on the left (null while choosing it), ratio: the right side's share } */
-let split = null;
+let split: SplitState | null = null;
 const tabById = (id) => tabs.find((t) => t.id === id);
 const inSplit = (t) => !!split && !!t && split.b != null && (t.id === split.a || t.id === split.b);
 const splitOn = () => document.body.classList.contains('split-on');
@@ -1200,7 +1204,7 @@ function paintPicker() {
     el('b', {}, tr('split.pickTitle')),
     others.length ? el('span', { class: 'sp-sub' }, tr('split.fromOpenTabs')) : null,
     others.length ? el('div', { class: 'sp-list' }, others.slice(0, 8).map((t) => el('button', { type: 'button', onclick: () => openSplit(a, t) },
-      el('span', { class: 'ic', html: ICON.file || ICON.doc || '' }), el('span', { class: 'sp-n', dir: bidi(tabTitle(t)) }, tabTitle(t))))) : null,
+      el('span', { class: 'ic', html: ICON.file || '' }), el('span', { class: 'sp-n', dir: bidi(tabTitle(t)) }, tabTitle(t))))) : null,
     el('div', { class: 'sp-acts' },
       el('button', { type: 'button', class: 'btn', onclick: () => chooseNew(() => newTab({ activate: false })) }, tr('menu.file.newTab')),
       el('button', { type: 'button', class: 'btn', onclick: () => chooseNew(async () => { await openDialog(); return null; }) }, tr('split.openFile')),
@@ -1256,15 +1260,15 @@ function updateSplitBits() {
   }
   const pairOn = !!split && (activeId === split.a || activeId === split.b);
   for (const n of document.querySelectorAll('.tab-pair')) n.classList.toggle('on', pairOn);
-  for (const h of document.querySelectorAll('.split-head')) {
+  for (const h of document.querySelectorAll<HTMLElement>('.split-head')) {
     const t = on && split ? tabById(h.dataset.side === 'a' ? split.a : split.b) : null;
     h.hidden = !t;
-    if (t) { const n = h.querySelector('.sh-name'); n.textContent = tabTitle(t); n.dir = bidi(tabTitle(t)); h.title = t.path || tabTitle(t); }
+    if (t) { const n = h.querySelector<HTMLElement>('.sh-name'); n.textContent = tabTitle(t); n.dir = bidi(tabTitle(t)); h.title = t.path || tabTitle(t); }
   }
 }
 /** the side not being worked on keeps a quiet status bar of its own */
 function paintMiniBars() {
-  for (const m of document.querySelectorAll('.st-mini')) {
+  for (const m of document.querySelectorAll<HTMLElement>('.st-mini')) {
     const side = m.dataset.side;
     const id = split ? (side === 'a' ? split.a : split.b) : null;
     const t = splitOn() ? tabById(id) : null;
@@ -1363,7 +1367,7 @@ async function closeTab(t, { skipPrompt = false, moved = false } = {}) {
   t.pane.remove();
   if (split && (split.a === t.id || split.b === t.id)) split = null;
   if (!tabs.length) {
-    if (moved || closeTab.keepWindow) await newTab();
+    if (moved) await newTab();
     else { await persistNow().catch(() => {}); await api.closeNow(); return true; }
   } else if (activeId === t.id) activateTab(tabs[Math.min(i, tabs.length - 1)].id);
   else { renderTabs(); applySplit(); }
@@ -1606,7 +1610,7 @@ async function copyImage(blk) {
     const c = document.createElement('canvas');
     c.width = img.naturalWidth; c.height = img.naturalHeight;
     c.getContext('2d').drawImage(img, 0, 0);
-    const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
+    const blob = await new Promise<Blob>((r) => c.toBlob(r, 'image/png'));
     await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
     toast(tr('toast.imageCopied'), 'ok');
   } catch { toast(tr('toast.imageCopyFailed'), 'err'); }
@@ -1668,6 +1672,7 @@ async function editImage(t, blk) {
 }
 
 // ---------- copy the whole document ----------
+let copyDoneTimer: number;
 async function copyWholeDoc() {
   const t = active();
   if (!t) return;
@@ -1682,9 +1687,9 @@ async function copyWholeDoc() {
     try { await navigator.clipboard.writeText(md); } catch { toast(tr('translate.copyFailed'), 'err'); return; }
   }
   const b = $('#btn-copyall');
-  clearTimeout(copyWholeDoc.t);
+  clearTimeout(copyDoneTimer);
   b.classList.add('done'); b.innerHTML = ICON.check; b.title = tr('common.copied');
-  copyWholeDoc.t = setTimeout(() => { b.classList.remove('done'); b.innerHTML = ICON.copy; b.title = tr('toolbar.copyAll'); }, 2000);
+  copyDoneTimer = setTimeout(() => { b.classList.remove('done'); b.innerHTML = ICON.copy; b.title = tr('toolbar.copyAll'); }, 2000);
   toast(tr('toast.wholeDocCopied'), 'ok');
 }
 
@@ -1695,7 +1700,7 @@ function tabPayload(t) {
   const g = t.groupId ? groups.get(t.groupId) : null;
   return { path: t.path, content, dirty: t.dirty, mode: t.mode, locked: !!t.locked, group: g ? { name: g.name, color: g.color } : null, title: t.title || null, align: t.align || null };
 }
-async function detachTabs(list, alwaysOnTop, at) {
+async function detachTabs(list, alwaysOnTop, at?) {
   if (!list.length) return;
   const ok = await api.detach(list.map(tabPayload), { alwaysOnTop, ...(at || {}) });
   if (!ok) return;
@@ -1718,7 +1723,7 @@ async function sendTabsToMain(list) {
   if (!tabs.length || (tabs.length === 1 && !tabs[0].path && !tabs[0].md.trim())) api.closeNow();
 }
 /** tabs handed over by another window; `at` (window coordinates) is where they were dropped on the tab bar */
-async function receiveTabs(payloads, at) {
+async function receiveTabs(payloads, at?) {
   const gmap = new Map();
   let slot = at ? dropSlot(at.x, at.y).index : null;
   clearDropMarks();
@@ -1749,7 +1754,7 @@ async function receiveTabs(payloads, at) {
     if (p.group) {
       const key = p.group.name + '|' + p.group.color;
       if (!gmap.has(key)) { const ex = [...groups.values()].find((x) => x.name === p.group.name && x.color === p.group.color); if (ex) { gmap.set(key, ex.id); } }
-      if (!gmap.has(key)) { const g = { id: 'g' + Date.now().toString(36) + gmap.size, name: p.group.name, color: p.group.color, collapsed: false }; groups.set(g.id, g); gmap.set(key, g.id); }
+      if (!gmap.has(key)) { const g = { id: newGroupId(gmap.size), name: p.group.name, color: p.group.color, collapsed: false }; groups.set(g.id, g); gmap.set(key, g.id); }
       t.groupId = gmap.get(key);
     }
   }
@@ -1885,7 +1890,7 @@ async function makeZip(t, zipPath, withPdf) {
 }
 /** export colours for HTML / PDF: white sheet (default), the app's current theme, or Fedo's dark */
 const exportTheme = () => (EXPORT_THEMES.includes(settings.exportTheme) ? settings.exportTheme : 'light');
-function exportThemeSeg(state, onPick) {
+function exportThemeSeg(state, onPick?) {
   const seg = el('div', { class: 'sg sv-theme' });
   const sw = { light: '#ffffff', fedo: 'var(--bg)', dark: '#1e1f22' };
   for (const v of EXPORT_THEMES) {
@@ -1927,7 +1932,7 @@ const SAVE_KINDS = new Set(['md', 'txt']);
  * `path` is where the document itself now lives (Markdown or plain text); null when only exports were chosen.
  */
 function saveModal(t, as) {
-  return new Promise((resolve) => {
+  return new Promise<SaveChoice | null>((resolve) => {
     if (!appInfo) appInfo = { documents: '' };
     let cur = t.path ? basename(t.path).replace(/\.[^.]+$/, '') : suggestedName(t).replace(/\.md$/, '');
     let stamp = STAMP_RE.test(cur);
@@ -1996,7 +2001,7 @@ function saveModal(t, as) {
     const quickRow = el('div', { class: 'sv-quick', dir: 'ltr' });
     const setFolder = (d) => {
       folder = d; folderTxt.textContent = d; folderTxt.title = d;
-      for (const b of quickRow.children) {
+      for (const b of quickRow.querySelectorAll<HTMLElement>(':scope > *')) {
         const on = samePath(b.dataset.path, d);
         b.classList.toggle('on', on);
         b.setAttribute('aria-pressed', on ? 'true' : 'false');
@@ -2007,7 +2012,7 @@ function saveModal(t, as) {
       quickRow.append(el('button', { class: 'sv-q', type: 'button', 'data-path': q.path, title: q.path, onclick: () => setFolder(q.path) },
         el('span', { class: 'qi', html: q.icon }), el('span', {}, q.name), el('span', { class: 'ck', html: ICON.check })));
     }
-    for (const b of quickRow.children) { const on = samePath(b.dataset.path, folder); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); }
+    for (const b of quickRow.querySelectorAll<HTMLElement>(':scope > *')) { const on = samePath(b.dataset.path, folder); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); }
     const folderRow = el('div', {}, el('div', { class: 'sv-folder', dir: 'ltr' }, el('span', { class: 'ic', html: ICON.folder }), folderTxt,
       el('button', { class: 'hb', onclick: async () => { const d = await api.openFolderDialog(); if (d) setFolder(d); } }, tr('save.changeFolder'))), quickRow);
 
@@ -2061,7 +2066,7 @@ function saveModal(t, as) {
     function paint() {
       tail.textContent = stamp ? '-' + stampText : '';
       stampBtn.classList.toggle('on', stamp); stampBtn.setAttribute('aria-pressed', String(stamp));
-      fmts.querySelectorAll('.sv-fmt').forEach((b) => { const on = picked.has(b.dataset.ext); b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); });
+      fmts.querySelectorAll<HTMLElement>('.sv-fmt').forEach((b) => { const on = picked.has(b.dataset.ext); b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); });
       pdfRow.hidden = !picked.has('pdf');
       themeRow.hidden = !picked.has('pdf') && !picked.has('html') && !(picked.has('zip') && zip.pdf);
       zipBox.hidden = !picked.has('zip');
@@ -2101,7 +2106,7 @@ function saveModal(t, as) {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(null); }
       if (e.key === 'Enter' && document.activeElement === inp) { e.preventDefault(); e.stopPropagation(); submit(); }
     };
-    const lbl = (text, extra) => el('div', { class: 'sv-label' }, el('span', {}, text), extra || null);
+    const lbl = (text, extra?) => el('div', { class: 'sv-label' }, el('span', {}, text), extra || null);
     const box = el('div', { class: 'modal save-modal', dir: langDir(), role: 'dialog', 'aria-label': as ? tr('menu.file.saveAs') : tr('common.save') },
       el('div', { class: 'm-body' },
         el('h3', {}, as ? tr('menu.file.saveAs') : tr('save.docTitle')),
@@ -2435,13 +2440,14 @@ function toggleSidebar() {
   updateSettings({ sidebar: !settings.sidebar });
 }
 const COMPACT_W = 980, NARROW_SIDEBAR_W = 900, VTABS_MIN_W = 760;
+let wasNarrow: boolean;
 function applyCompact() {
   const compact = innerWidth < COMPACT_W;
   document.body.classList.toggle('compact', compact);
   if (document.body.classList.contains('vertical-tabs') !== vertTabsOn()) applySidebar();
   const small = innerWidth < NARROW_SIDEBAR_W;
-  if (small !== applyCompact.small) {
-    applyCompact.small = small;
+  if (small !== wasNarrow) {
+    wasNarrow = small;
     sidebarAutoHidden = small;
     applySidebar();
   }
@@ -2459,7 +2465,7 @@ document.addEventListener('scroll', (e) => onOutlineScroll(e), true);
 document.addEventListener('scrollend', (e) => onOutlineScrollEnd(e), true);
 document.addEventListener('mousedown', (e) => {
   const sb = $('#statusbar');
-  if (sb && sb.classList.contains('open') && !e.target.closest('#st-extra, #st-more, .menu, .popover, .size-panel, .zoom-panel')) sb.classList.remove('open');
+  if (sb && sb.classList.contains('open') && !closestFrom(e.target, '#st-extra, #st-more, .menu, .popover, .size-panel, .zoom-panel')) sb.classList.remove('open');
 });
 function setSideView(v) { updateSettings({ sideView: v === 'recent' ? 'recent' : 'files' }); }
 const outlineShown = () => settings.sidebar && !sidebarAutoHidden && settings.sideOutline !== false;
@@ -2510,15 +2516,15 @@ function applySidebar() {
   $('#side-files').hidden = !showF;
   $('#side-split').hidden = !(showO && showF);
   sb.classList.toggle('both', showO && showF);
-  sb.style.setProperty('--side-split', settings.sideSplit || 0.42);
+  sb.style.setProperty('--side-split', String(settings.sideSplit || 0.42));
   requestAnimationFrame(() => { applySplit(); checkNarrow(); });
-  document.querySelectorAll('.side-tabs button').forEach((b) => b.classList.toggle('on', b.dataset.v === settings.sideView));
+  document.querySelectorAll<HTMLElement>('.side-tabs button').forEach((b) => b.classList.toggle('on', b.dataset.v === settings.sideView));
   if (showF) { if (settings.sideView === 'recent') renderRecent(); else renderTree(); }
   if (showO) renderOutline();
 }
 
 let treeCache = null;
-async function openFolder(dir) {
+async function openFolder(dir?) {
   if (!dir) dir = await api.openFolderDialog();
   if (!dir) return;
   treeCache = null;
@@ -2556,7 +2562,7 @@ async function renderTree(force = false) {
 }
 function highlightTreeCurrent() {
   const t = active();
-  document.querySelectorAll('.tree-item[data-path]').forEach((n) => n.classList.toggle('current', !!t && samePath(n.dataset.path, t.path)));
+  document.querySelectorAll<HTMLElement>('.tree-item[data-path]').forEach((n) => n.classList.toggle('current', !!t && samePath(n.dataset.path, t.path)));
 }
 
 let outlineT = null;
@@ -2567,7 +2573,7 @@ function scheduleOutline() { clearTimeout(outlineT); outlineT = setTimeout(rende
  * (unless "keep all subheadings open" is on). A single H1 at the top is the document's title; the shallowest
  * level after it is the main level, anything deeper hangs off the rail with a short tick.
  */
-const outline = { tab: null, items: [], rows: [], active: -1, lock: 0, raf: 0 };
+const outline: OutlineState = { tab: null, items: [], rows: [], active: -1, lock: 0, raf: 0 };
 const outlineScroller = (t) => t.pane; // the page scrolls in both modes (the source editor grows to its full height)
 function outlineModel(items) {
   const one = items.filter((h) => h.level === 1).length === 1;
@@ -2727,12 +2733,12 @@ function paintOutline() {
 }
 /** the pointer is over the outline list (see paintOutline) */
 function outlineHovered() {
-  const box = $('#outline-body');
+  const box: HTMLElement & { _nvHover?: boolean } = $('#outline-body');
   if (!box) return false;
   if (!box._nvHover) {
     box._nvHover = true;
     box.addEventListener('pointerleave', () => { outline.hoverRow = null; if (outline.pending) paintOutline(); });
-    box.addEventListener('pointerover', (e) => { const r = e.target.closest && e.target.closest('.outline-item'); if (r && !r.classList.contains('shut')) outline.hoverRow = r; });
+    box.addEventListener('pointerover', (e) => { const r = closestFrom(e.target, '.outline-item'); if (r && !r.classList.contains('shut')) outline.hoverRow = r; });
     window.addEventListener('blur', () => { if (outline.pending) setTimeout(() => { if (!box.matches(':hover')) paintOutline(); }, 0); });
   }
   return box.matches(':hover');
@@ -2778,8 +2784,9 @@ function onOutlineScrollEnd(e) {
 // status bar, title
 // ======================================================================
 let statusT = null;
+let savedMsgTimer: number;
 function scheduleStatus() { clearTimeout(statusT); statusT = setTimeout(() => updateStatus(), 250); }
-function updateStatus(savedMsg) {
+function updateStatus(savedMsg?) {
   const t = active();
   if (!t) return;
   const { words, chars } = countWords(t.md);
@@ -2789,8 +2796,8 @@ function updateStatus(savedMsg) {
     const sv = $('#st-saved');
     sv.innerHTML = ICON.check;
     sv.append(el('span', {}, savedMsg));
-    clearTimeout(updateStatus.t);
-    updateStatus.t = setTimeout(() => { sv.textContent = ''; }, 2500);
+    clearTimeout(savedMsgTimer);
+    savedMsgTimer = setTimeout(() => { sv.textContent = ''; }, 2500);
   }
   $('#st-mode').hidden = t.mode !== 'source';
   $('#st-lock').innerHTML = (t.locked ? ICON.lock : ICON.unlock) + `<span>${t.locked ? tr('safeMode.on') : tr('safeMode.title')}</span>`;
@@ -2830,8 +2837,8 @@ function applyTheme() {
   const root = document.documentElement.style;
   root.setProperty('--text-size', settings.fontSize + 'px');
   root.setProperty('--page-width', settings.pageWidth + 'px');
-  root.setProperty('--line-height', settings.lineHeight);
-  root.setProperty('--zoom', settings.zoom || 1);
+  root.setProperty('--line-height', String(settings.lineHeight));
+  root.setProperty('--zoom', String(settings.zoom || 1));
   const SANS = "'Vazirmatn', 'Segoe UI', system-ui, sans-serif";
   // the document: Persian letters in the Persian font, everything else (Latin, digits) in the English font
   for (const v of ['--font-text', '--font-head', '--font-ui']) root.removeProperty(v);
@@ -2904,8 +2911,8 @@ function fontItems(key) {
   }));
 }
 // ---------- updates (GitHub Releases) ----------
-let upd = { status: 'idle', current: '', manual: false };
-const updListeners = new Set();
+let upd: UpdateState = { status: 'idle', current: '', manual: false };
+const updListeners = new Set<() => void>();
 const faVer = (v) => String(v || '').split('.').map((n) => fa(Number(n) || 0)).join('.');
 const updReady = () => upd.status === 'available' || upd.status === 'downloading' || upd.status === 'downloaded';
 function onUpdateState(next, initial = false) {
@@ -3091,7 +3098,7 @@ function openExtSheet(x, sw, opener) {
   const wrap = el('div', { class: 'ex-sheet-wrap' }, el('div', { class: 'ex-scrim', onclick: close }), sheet);
   box.append(wrap);
   document.addEventListener('keydown', onKey, true);
-  requestAnimationFrame(() => (sheet.querySelector('select, button:not(.icon-btn)') || sheet.querySelector('.icon-btn')).focus());
+  requestAnimationFrame(() => (sheet.querySelector<HTMLElement>('select, button:not(.icon-btn)') || sheet.querySelector<HTMLElement>('.icon-btn')).focus());
 }
 function translatorDetails() {
   const isEn = getLang() === 'en';
@@ -3115,7 +3122,7 @@ function translatorDetails() {
 
 // ---------- settings window: sections on the right, changes apply at once ----------
 const THEME_SWATCH = { light: ['#ffffff', '#1d1d1f'], dark: ['#1e1f22', '#dcdde1'], sepia: ['#f7f1e3', '#3b2f22'], nord: ['#2e3440', '#e5e9f0'], garden: ['#fbfdf9', '#1d2a20'] };
-const PAGE_WIDTHS = [[720, 'settings.font.narrow'], [860, 'settings.font.medium'], [1040, 'settings.font.wide']];
+const PAGE_WIDTHS: [width: number, labelKey: string][] = [[720, 'settings.font.narrow'], [860, 'settings.font.medium'], [1040, 'settings.font.wide']];
 const AI_SPARK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.5 4l1.6 4.4L16.5 10l-4.4 1.6L10.5 16l-1.6-4.4L4.5 10l4.4-1.6zM17.5 14.5l.8 2.2l2.2.8l-2.2.8l-.8 2.2l-.8-2.2l-2.2-.8l2.2-.8z"/></svg>';
 const KEY_LIST = [
   [['menu.file.newTab', 'Ctrl+T'], ['menu.file.newWindow', 'Ctrl+N'], ['common.open', 'Ctrl+O'], ['menu.file.quickOpen', 'Ctrl+P'], ['sidebar.openFolder', 'Ctrl+Shift+O'], ['common.save', 'Ctrl+S'], ['menu.file.saveAs', 'Ctrl+Shift+S'], ['common.saveAll', 'Ctrl+Alt+S'],
@@ -3133,7 +3140,7 @@ async function openSettings(section = 'look') {
 
   // --- small controls ---
   // a label may carry a small tag after it: 'غلط‌یابی املایی|فقط انگلیسی'
-  const row = (label, hint, control, tall) => {
+  const row = (label, hint, control, tall?) => {
     const [text, tag] = String(label).split('|');
     return el('div', { class: 'row' + (hint || tall ? ' tw' : ''), 'data-s': text + ' ' + (tag || '') + ' ' + (hint || '') },
       el('span', {}, text, tag ? el('span', { class: 'pill' }, tag) : null, hint ? el('small', {}, hint) : null), control);
@@ -3143,7 +3150,7 @@ async function openSettings(section = 'look') {
     b.addEventListener('click', async () => { await set(!get()); const on = !!get(); b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); });
     return b;
   };
-  const toggle = (key, label, hint, key2) => { const name = String(label).split('|')[0]; return row(label, hint, key2
+  const toggle = (key, label, hint?, key2?) => { const name = String(label).split('|')[0]; return row(label, hint, key2
     ? el('span', { class: 'row-end' }, kbd(key2), sw(() => settings[key], () => updateSettings({ [key]: !settings[key] }), name))
     : sw(() => settings[key] !== false && !!settings[key], () => updateSettings({ [key]: !settings[key] }), name)); };
   const seg = (opts, get, set) => {
@@ -3159,7 +3166,7 @@ async function openSettings(section = 'look') {
     return el('div', { class: 'st' }, ...plusValMinus(el('button', { title: tr('common.more'), html: ICON.plus, onclick: go(1) }), val, el('button', { title: tr('common.less'), html: ICON.minus, onclick: go(-1) })));
   };
   const clampSet = (key, stepBy, min, max) => (d) => updateSettings({ [key]: Math.round(Math.min(max, Math.max(min, settings[key] + d * stepBy)) * 100) / 100 });
-  const fontSel = (key, first, list) => {
+  const fontSel = (key, first?, list?) => {
     const own = [first || FONTS[0], ...(list || FONTS.slice(1))];
     const sel = el('select', { class: 'set-select', 'aria-label': tr('imgedit.font') },
       el('optgroup', { label: tr('settings.font.appFonts') }, own.map((f) => el('option', { value: f.id, selected: f.id === settings[key] }, f.name))));
@@ -3204,8 +3211,8 @@ async function openSettings(section = 'look') {
     el('div', { class: 'pv-t' }, tr('settings.font.sampleText')));
   function paintPreview() {
     const cs = getComputedStyle(document.documentElement);
-    preview.querySelector('.pv-h').style.fontFamily = cs.getPropertyValue('--font-head');
-    Object.assign(preview.querySelector('.pv-t').style, { fontFamily: cs.getPropertyValue('--font-text'), fontSize: settings.fontSize + 'px', lineHeight: settings.lineHeight });
+    preview.querySelector<HTMLElement>('.pv-h').style.fontFamily = cs.getPropertyValue('--font-head');
+    Object.assign(preview.querySelector<HTMLElement>('.pv-t').style, { fontFamily: cs.getPropertyValue('--font-text'), fontSize: settings.fontSize + 'px', lineHeight: settings.lineHeight });
   }
   const themeGrid = el('div', { class: 'th-grid set-free' });
   const paintThemes = () => {
@@ -3230,7 +3237,8 @@ async function openSettings(section = 'look') {
   const logoGrid = el('div', { class: 'set-free logo-groups' });
   const paintLogos = () => {
     logoGrid.innerHTML = '';
-    for (const [label, fun] of [[tr('logo.official'), false], [tr('logo.parallelWorld'), true]]) {
+    const sections: [label: string, fun: boolean][] = [[tr('logo.official'), false], [tr('logo.parallelWorld'), true]];
+    for (const [label, fun] of sections) {
       const grid = el('div', { class: 'ic-grid' });
       for (const l of LOGOS.filter((x) => x.fun === fun)) {
         const on = settings.logo === l.id;
@@ -3325,7 +3333,7 @@ async function openSettings(section = 'look') {
         const logo = (LOGOS.find((l) => l.id === settings.logo) || LOGOS[0] || {}).url;
         const [tone, line] = updateStatusLine();
         const acts = el('div', { class: 'up-acts' });
-        const b = (label, run, primary) => acts.append(el('button', { class: 'hb' + (primary ? ' primary' : ''), onclick: run }, label));
+        const b = (label, run, primary?) => acts.append(el('button', { class: 'hb' + (primary ? ' primary' : ''), onclick: run }, label));
         if (upd.status === 'available') { b(upd.manual ? tr('update.downloadPage') : tr('update.downloadInstall'), () => api.updateDownload(), true); b(tr('update.releaseNotes'), () => api.updateOpenPage('notes')); }
         else if (upd.status === 'downloaded') { b(tr('update.installRestart'), installUpdate, true); b(tr('update.releaseNotes'), () => api.updateOpenPage('notes')); }
         else if (upd.status === 'downloading') acts.append(el('span', { class: 'up-bar' }, el('i', { style: `width:${upd.percent || 0}%` })));
@@ -3361,9 +3369,9 @@ async function openSettings(section = 'look') {
   let current = SECTIONS.find((x) => x.id === section) ? section : 'look';
   const show = (id) => {
     current = id; search.value = '';
-    nav.querySelectorAll('.nv').forEach((b) => b.classList.toggle('on', b.dataset.id === id));
+    nav.querySelectorAll<HTMLElement>('.nv').forEach((b) => b.classList.toggle('on', b.dataset.id === id));
     content.replaceChildren(built.get(id));
-    for (const n of built.get(id).querySelectorAll('[data-sh]')) { n.hidden = false; delete n.dataset.sh; }
+    for (const n of built.get(id).querySelectorAll<HTMLElement>('[data-sh]')) { n.hidden = false; delete n.dataset.sh; }
     content.scrollTop = 0;
     if (id === 'font') { paintPreview(); paintDefs(); }
   };
@@ -3383,10 +3391,10 @@ async function openSettings(section = 'look') {
       const node = built.get(sc.id);
       const whole = sc.name.toLowerCase().includes(q);
       let hit = whole;
-      for (const r of node.querySelectorAll('[data-s]')) { const ok = whole || r.dataset.s.toLowerCase().includes(q); hideS(r, !ok); hit = hit || ok; }
+      for (const r of node.querySelectorAll<HTMLElement>('[data-s]')) { const ok = whole || r.dataset.s.toLowerCase().includes(q); hideS(r, !ok); hit = hit || ok; }
       for (const g of node.querySelectorAll('.grp:not(.set-free)')) hideS(g, !g.querySelector('[data-s]:not([hidden])'));
-      for (const f of node.querySelectorAll('.set-free')) hideS(f, !whole);
-      for (const l of node.querySelectorAll('.lbl:not(.set-free)')) hideS(l, !l.nextElementSibling || l.nextElementSibling.hidden);
+      for (const f of node.querySelectorAll<HTMLElement>('.set-free')) hideS(f, !whole);
+      for (const l of node.querySelectorAll<HTMLElement>('.lbl:not(.set-free)')) hideS(l, !l.nextElementSibling || l.nextElementSibling.hasAttribute('hidden'));
       hideS(node, !hit);
       any = any || hit;
       return node;
@@ -3396,7 +3404,7 @@ async function openSettings(section = 'look') {
   });
   const close = () => {
     ov.remove(); document.removeEventListener('keydown', onEsc, true); settingsOpen = null; updListeners.clear();
-    for (const n of built.values()) { n.hidden = false; n.querySelectorAll('[data-sh]').forEach((x) => { x.hidden = false; delete x.dataset.sh; }); }
+    for (const n of built.values()) { n.hidden = false; n.querySelectorAll<HTMLElement>('[data-sh]').forEach((x) => { x.hidden = false; delete x.dataset.sh; }); }
   };
   const onEsc = (e) => { if (e.key === 'Escape' && !document.querySelector('.menu, .fd-mpop, .ex-sheet-wrap')) { e.preventDefault(); e.stopPropagation(); close(); } };
   const box = el('div', { class: 'modal set-modal', dir: langDir(), role: 'dialog', 'aria-label': tr('settings.title') }, nav,
@@ -3475,7 +3483,8 @@ function toggleReplaceRow() {
 }
 function toggleFindOpt(k) {
   findOpts[k] = !findOpts[k];
-  for (const [id, on] of [['#find-case', findOpts.matchCase], ['#find-word', findOpts.wholeWord]]) { $(id).classList.toggle('on', on); $(id).setAttribute('aria-pressed', String(on)); }
+  const toggles: [string, boolean][] = [['#find-case', findOpts.matchCase], ['#find-word', findOpts.wholeWord]];
+  for (const [id, on] of toggles) { $(id).classList.toggle('on', on); $(id).setAttribute('aria-pressed', String(on)); }
   runFind();
 }
 function openFind() {
@@ -3484,7 +3493,7 @@ function openFind() {
   bar.hidden = false;
   $('#btn-find').classList.add('open');
   toggleReplaceRow();
-  const q = $('#find-q');
+  const q = $<HTMLInputElement>('#find-q');
   let sel = '';
   if (t && t.mode === 'source' && t.cm) { const r = t.cm.state.selection.main; sel = t.cm.state.sliceDoc(r.from, r.to); }
   else if (t) { const v = getView(t.crepe); const { from, to } = v.state.selection; sel = v.state.doc.textBetween(from, to, ' '); }
@@ -3503,7 +3512,7 @@ function closeFind() {
 function updateFindCount() {
   const t = active();
   const e = engineFor(t);
-  const q = $('#find-q').value;
+  const q = $<HTMLInputElement>('#find-q').value;
   const box = $('#find-count');
   if (!e || !q) { box.textContent = ''; box.classList.remove('none'); return; }
   const { count, current, capped } = e.info();
@@ -3515,7 +3524,7 @@ function runFind() {
   if (!t || !findOpen()) return;
   if (findEngineTab && findEngineTab !== t) { try { engineFor(findEngineTab).clear(); } catch {} }
   findEngineTab = t;
-  const regex = buildRegex({ text: $('#find-q').value, ...findOpts });
+  const regex = buildRegex({ text: $<HTMLInputElement>('#find-q').value, ...findOpts });
   const e = engineFor(t);
   if (regex) e.setQuery(regex); else e.clear();
   updateFindCount();
@@ -3538,18 +3547,18 @@ function replaceOne() {
   if (!e) return;
   if (!e.info().count) { runFind(); if (!e.info().count) return; }
   if (e.info().current < 0) { e.step(1); updateFindCount(); return; }
-  e.replaceCurrent($('#find-r').value);
+  e.replaceCurrent($<HTMLInputElement>('#find-r').value);
   updateFindCount();
 }
 async function replaceAllText() {
   if (guardLocked()) return;
   const e = engineFor(active());
-  const q = $('#find-q').value;
+  const q = $<HTMLInputElement>('#find-q').value;
   if (!e || !q) return;
   runFind();
   const n = e.info().count;
   if (!n) { toast(tr('find.nothingFound')); return; }
-  const r = $('#find-r').value;
+  const r = $<HTMLInputElement>('#find-r').value;
   const ok = await modal({
     title: tr('find.foundN', { n: fa(n) }),
     text: r ? tr('find.replaceAllConfirm', { q, r }) : tr('find.deleteAllConfirm', { q }),
@@ -3588,7 +3597,7 @@ async function runPreset(p) {
   const t = active();
   if (!t) return;
   if (p.find) {
-    $('#find-q').value = p.find;
+    $<HTMLInputElement>('#find-q').value = p.find;
     runFind();
     const n = engineFor(t).info().count;
     toast(n ? tr('find.foundNamed', { n: fa(n), name: p.name || p.find }) : tr('find.notFoundNamed', { name: p.name || p.find }));
@@ -3611,8 +3620,8 @@ async function runPreset(p) {
   toast(tr('find.fixedToast', { n: fa(edits.length), key: 'Ctrl+Z' }), 4000);
 }
 function setupFindInputs() {
-  const q = $('#find-q');
-  const r = $('#find-r');
+  const q = $<HTMLInputElement>('#find-q');
+  const r = $<HTMLInputElement>('#find-r');
   let t = null;
   q.addEventListener('input', () => { clearTimeout(t); t = setTimeout(runFind, 120); });
   q.addEventListener('keydown', (e) => {
@@ -3642,7 +3651,7 @@ function zoomBy(dir) {
   if (next) setZoom(next);
 }
 document.addEventListener('wheel', (e) => {
-  if (!(e.ctrlKey || e.metaKey) || !e.target.closest || !e.target.closest('#editors')) return;
+  if (!(e.ctrlKey || e.metaKey) || !closestFrom(e.target, '#editors')) return;
   e.preventDefault();
   zoomBy(e.deltaY < 0 ? 1 : -1);
 }, { passive: false });
@@ -3662,7 +3671,7 @@ function openPopover(id, anchor, build) {
   node.style.top = r.top - w.height - 8 + 'px';
   popover = { id, el: node };
   setTimeout(() => document.addEventListener('mousedown', function h(e) {
-    if (popover && popover.el === node && !node.contains(e.target) && !anchor.contains(e.target)) closePopover();
+    if (popover && popover.el === node && !isInside(node, e.target) && !isInside(anchor, e.target)) closePopover();
     if (!popover || popover.el !== node) document.removeEventListener('mousedown', h, true);
   }, true), 0);
 }
@@ -3675,7 +3684,7 @@ const stepper = (label, get, change, fmt) => {
       ...plusValMinus(el('button', { class: 'sp-btn', title: tr('common.more'), html: ICON.plus, onclick: () => { change(1); show(); } }), val,
         el('button', { class: 'sp-btn', title: tr('common.less'), html: ICON.minus, onclick: () => { change(-1); show(); } }))));
 };
-const resetButton = (run, text) => el('button', { class: 'btn sp-reset', onclick: run, html: `${RESET_ICON}<span>${text || tr('common.resetDefault')}</span>` });
+const resetButton = (run, text?) => el('button', { class: 'btn sp-reset', onclick: run, html: `${RESET_ICON}<span>${text || tr('common.resetDefault')}</span>` });
 
 function openSizePanel(anchor) {
   openPopover('size', anchor, (node) => {
@@ -3831,7 +3840,7 @@ function applySpell(t) {
 const STAR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.8l2.5 5.1l5.6.8l-4 3.9l1 5.6L12 16.6l-5.1 2.6l1-5.6l-4-3.9l5.6-.8z"/></svg>';
 // background colour groups, in kinship order: neutrals light to dark, then warm, then cool.
 // Each has four stripes (dark to light) for its tile; white, grey and black are one flat colour.
-const BG_FAMILIES = [
+const BG_FAMILIES: [id: string, nameKey: string, colors: string[]][] = [
   ['white', 'color.white', ['#FFFFFF']], ['silver', 'color.silver', ['radial-gradient(circle at 35% 30%,#FAFAFA,#C9C9CC 70%,#B5B5B9)']], ['gray', 'color.gray', ['#A3A3A8']], ['black', 'color.black', ['#000000']],
   ['brown', 'color.brown', ['#5E4438', '#86716A', '#B3A6A0', '#D9D2CE']], ['red', 'color.red', ['#D2333A', '#E06A6F', '#ECA2A5', '#F6D2D3']],
   ['orange', 'color.orange', ['#F5800B', '#F8A04A', '#FBC28A', '#FDE0C3']], ['yellow', 'color.yellow', ['#F6BE2C', '#F9CF5E', '#FBDF94', '#FDEFC8']],
@@ -3861,7 +3870,7 @@ function THEME_META() {
   return themeMeta;
 }
 /** «تم‌های بیشتر»: filters in a side panel, the themes beside it */
-function openThemeGallery(onChange) {
+function openThemeGallery(onChange?) {
   // filters and order start fresh every time the gallery opens; a picked colour lists light to dark
   const st = { mode: 'all', hue: 'all', hc: false, fav: false, sort: null };
   const favs = new Set(settings.themeFavs || []);
@@ -3984,7 +3993,7 @@ function openThemeGallery(onChange) {
 
 /** first run: pick the app language (the window itself switches language and side as you pick) */
 function firstRunLanguage(current) {
-  return new Promise((resolve) => {
+  return new Promise<string>((resolve) => {
     let lang = UI_LANGS[current] ? current : 'en';
     const s = (k) => UI_LANGS[lang].dict[k];
     const h = el('h3'), p = el('p'), note = el('div', { class: 'lang-note' }), step = el('span', { class: 'lang-step' });
@@ -4014,7 +4023,7 @@ function firstRunLanguage(current) {
 function openLogoPicker(firstRun = false) {
   const grid = el('div', { class: 'logo-grid' });
   const pick = (id) => {
-    grid.querySelectorAll('.logo-opt').forEach((n) => n.classList.toggle('on', n.dataset.id === id));
+    grid.querySelectorAll<HTMLElement>('.logo-opt').forEach((n) => n.classList.toggle('on', n.dataset.id === id));
     updateSettings({ logo: id });
   };
   for (const fun of [false, true]) {
@@ -4087,10 +4096,10 @@ document.addEventListener('copy', (e) => {
   e.clipboardData.setData('text/html', htmlForClipboard(getEditorHTML(t.crepe)));
   toast(tr('toast.allTextCopied'), 'ok');
 }, true);
-for (const ev of ['copy', 'cut']) {
+for (const ev of ['copy', 'cut'] as const) {
   document.addEventListener(ev, (e) => {
-    if (!e.clipboardData || !e.target || !e.target.closest || !e.target.closest('.milkdown')) return;
-    if (e.target.closest('.cm-editor')) return; // code blocks copy their own text as it is
+    if (!e.clipboardData || !closestFrom(e.target, '.milkdown')) return;
+    if (closestFrom(e.target, '.cm-editor')) return; // code blocks copy their own text as it is
     const text = e.clipboardData.getData('text/plain');
     const html = e.clipboardData.getData('text/html');
     // «<br />» for an empty line, «\» for a Shift+Enter line break and Markdown escapes: never paste them as text
@@ -4184,7 +4193,7 @@ function saveSession() {
  * Bring back this window's tabs from the last session. `drafts` are the unsaved documents on disk;
  * the main window also takes those no window claims (left by a crash).
  */
-async function restoreWindow(entry, drafts, claimed) {
+async function restoreWindow(entry: SessionWindow, drafts: FedoDraft[], claimed: Set<string> | null) {
   restoring = true;
   const byId = new Map(drafts.map((d) => [d.id, d]));
   const used = new Set();
@@ -4410,7 +4419,7 @@ function setupImageFit() {
   const ro = new ResizeObserver((entries) => { for (const en of entries) fit(en.target); });
   document.addEventListener('load', (e) => {
     const img = e.target;
-    if (!img || img.tagName !== 'IMG') return;
+    if (!(img instanceof HTMLImageElement)) return;
     const host = img.closest('.milkdown-image-block');
     if (!host || !img.closest('.image-wrapper')) return;
     ro.observe(host);

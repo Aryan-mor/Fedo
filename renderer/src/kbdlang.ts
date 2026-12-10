@@ -12,14 +12,14 @@
 const RTL = /[֐-ࣿיִ-﷿ﹰ-﻿]/;
 const LATIN = /[A-Za-zÀ-ɏ]/;
 
-function setLang(lang) {
+function setLang(lang: string | null): void {
   const root = document.documentElement;
   if (!lang || root.classList.contains('kbd-' + lang)) return;
   root.classList.toggle('kbd-fa', lang === 'fa');
   root.classList.toggle('kbd-en', lang === 'en');
 }
 
-export function installKeyboardLang(api) {
+export function installKeyboardLang(api: Partial<Pick<FedoApi, 'onKbdLang'>> | undefined): void {
   let heard = false; // once Windows has told us, the start-up guess must not overwrite it
   if (api && api.onKbdLang) api.onKbdLang((lang) => { heard = true; setLang(lang); });
   // on Windows Chromium's answer is the layout the app started with, not the one in use: Windows itself

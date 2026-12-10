@@ -104,7 +104,7 @@ export function createHistoryPanel(root, { getTab, getContent, restore, snapshot
 
   async function select(id) {
     selected = id;
-    list.querySelectorAll('.h-item').forEach((n) => n.classList.toggle('sel', n.dataset.id === id));
+    list.querySelectorAll<HTMLElement>('.h-item').forEach((n) => n.classList.toggle('sel', n.dataset.id === id));
     detail.style.display = '';
     const idx = versions.findIndex((v) => v.id === id);
     const text = await read(id);

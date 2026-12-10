@@ -1,6 +1,180 @@
-/** values main.js puts on the window before app.js loads, and Chromium APIs missing from lib.dom */
+// The contract between the page and Electron (electron/preload.js), and the stand-in in shim.ts.
+type FedoUnsubscribe = void;
+type FedoListener<A extends unknown[] = []> = (fn: (...args: A) => void) => FedoUnsubscribe;
+type FedoDraftId = import('./ids.js').DraftId;
+type FedoVersionId = import('./ids.js').VersionId;
+type FedoAiRunId = import('./ids.js').AiRunId;
+
+interface FedoFileStat {
+  exists: boolean;
+  mtime?: number;
+  size?: number;
+}
+interface FedoImageRef {
+  relative?: string;
+  absolute?: string;
+}
+interface FedoTreeNode {
+  type: 'file' | 'dir';
+  name: string;
+  path: string;
+  children?: FedoTreeNode[];
+}
+interface FedoDraft {
+  id: FedoDraftId;
+  content: string;
+  mtime: number;
+}
+interface FedoVersion {
+  id: FedoVersionId;
+  time: number;
+  kind: string;
+  label: string;
+  size: number;
+  hash?: number | string;
+  content?: string;
+}
+interface FedoAppInfo {
+  version: string;
+  documents: string;
+  desktop: string;
+  userData?: string;
+  platform?: string;
+}
+interface FedoWindowInfo {
+  role: string;
+  alwaysOnTop: boolean;
+  count: number;
+}
+
+interface FedoApi {
+  closeNow(): Promise<void>;
+  newWindow(): Promise<void>;
+  detach(payload: unknown, opts?: { x?: number; y?: number; alwaysOnTop?: boolean }): Promise<boolean>;
+  toMain(payload: unknown): Promise<boolean>;
+  setOnTop(on: boolean): Promise<boolean>;
+  winInfo(): Promise<FedoWindowInfo>;
+  onReceiveTab: FedoListener<[payload: unknown, at?: unknown]>;
+  sendTo(windowId: number, payload: unknown, at?: unknown): Promise<boolean>;
+  booted(): Promise<void>;
+  painted(): Promise<void>;
+  dragDetach(payload: unknown, opts: { x: number; y: number; vertical?: boolean }): Promise<boolean>;
+  dragSelf(point: { x: number; y: number; names?: string[] }): void;
+  dragMove(x: number, y: number): void;
+  dragEnd(x: number, y: number): void;
+  onDragHover(fn: (point: unknown) => unknown): void;
+  onMergeInto: FedoListener<[target: unknown]>;
+  onDragDone: FedoListener;
+  renameFile(from: string, to: string): Promise<{ ok: boolean; exists?: boolean; error?: string }>;
+  onSetRole: FedoListener<[role: string]>;
+  onStripMenu: FedoListener<[x: number, y: number]>;
+  onKbdLang: FedoListener<[lang: string]>;
+  setTitle(title: string): Promise<void>;
+  setTitleBar(colors: { color: string; symbolColor: string }): Promise<void>;
+  devtools(): Promise<void>;
+  fullscreen(): Promise<void>;
+  zoom(factor?: number): Promise<void>;
+  find(text: string, opts?: unknown): Promise<void>;
+  stopFind(): Promise<void>;
+  edit(op: string): Promise<unknown>;
+  pickImage(docPath: string | null): Promise<FedoImageRef | null>;
+  onFound: FedoListener<[result: unknown]>;
+
+  openDialog(): Promise<string[]>;
+  openFolderDialog(): Promise<string | null>;
+  saveDialog(name: string, filters?: unknown): Promise<string | null>;
+  readFile(path: string): Promise<{ content: string; mtime: number }>;
+  writeFile(path: string, content: string): Promise<{ mtime: number }>;
+  stat(path: string): Promise<FedoFileStat>;
+  makeZip(out: string, entries: { name: string; text?: string; path?: string; remove?: boolean }[]): Promise<{ ok: boolean; error?: string }>;
+  reveal(path: string): Promise<boolean>;
+  copyRelative(fromDir: string, toDir: string, rels: string[]): Promise<{ copied: number; missing: string[] }>;
+  copyFile(path: string): Promise<boolean>;
+  translate(text: string, from: string, to: string): Promise<{ ok: boolean; text?: string; src?: string | null; alts?: string[]; error?: string; offline?: boolean }>;
+  aiKeyInfo(provider?: string): Promise<{ has: boolean; mask: string }>;
+  aiKeySet(provider: string, key: string): Promise<{ has: boolean; mask: string }>;
+  aiModels(config: unknown): Promise<unknown>;
+  aiRun(id: FedoAiRunId, config: { model?: string; [key: string]: unknown }, job: unknown): Promise<unknown>;
+  aiCancel(id: FedoAiRunId): Promise<void>;
+  onAiChunk: FedoListener<[id: FedoAiRunId, chunk: unknown]>;
+  aiMarksLoad(path: string): Promise<unknown[]>;
+  aiMarksSave(path: string, marks: unknown[]): Promise<unknown>;
+  aiMarksMove(from: string, to: string, keep?: boolean): Promise<unknown>;
+  openUrl(url: string): Promise<unknown>;
+  draftSave(id: FedoDraftId, content: string): Promise<unknown>;
+  draftDelete(id: FedoDraftId): Promise<unknown>;
+  draftList(): Promise<FedoDraft[]>;
+  openExternal(path: string): Promise<unknown>;
+  saveImage(docPath: string | null, name: string, bytes: Uint8Array): Promise<FedoImageRef>;
+  readImage(path: string): Promise<Uint8Array<ArrayBuffer>>;
+  saveEditedImage(original: string, ext: string, bytes: Uint8Array): Promise<{ name: string; absolute: string }>;
+  fetchImage(url: string): Promise<{ bytes: Uint8Array<ArrayBuffer>; type: string }>;
+  tree(dir: string): Promise<FedoTreeNode[]>;
+  watch(path: string): Promise<void>;
+  unwatch(path: string): Promise<void>;
+  pathForFile(file: File): string;
+
+  historyList(path: string): Promise<FedoVersion[]>;
+  historyAdd(path: string, content: string, kind: string, label?: string): Promise<{ id: FedoVersionId; skipped?: boolean }>;
+  historyRead(path: string, id: FedoVersionId): Promise<string>;
+  historyLabel(path: string, id: FedoVersionId, label: string): Promise<unknown>;
+  historyDelete(path: string, id: FedoVersionId): Promise<unknown>;
+  historyMove(from: string, to: string): Promise<unknown>;
+
+  getSettings(): Promise<Record<string, unknown> | null>;
+  setSettings(settings: object): Promise<unknown>;
+  getSession(): Promise<unknown>;
+  setSession(session: unknown): Promise<unknown>;
+  customThemes(): Promise<{ id: string; name: string; css: string }[]>;
+  openThemesFolder(): Promise<unknown>;
+
+  exportHTML(html: string, suggested: string, directPath?: string): Promise<string | null>;
+  exportPDF(html: string, suggested: string, baseDir: string | null, layout: string, directPath?: string): Promise<string | null>;
+  info(): Promise<FedoAppInfo>;
+  setSpellcheck(on: boolean): Promise<unknown>;
+  setLogo(id: string): Promise<unknown>;
+
+  updateState(): Promise<import('./types.js').UpdateState>;
+  updateCheck(): Promise<unknown>;
+  updateDownload(): Promise<unknown>;
+  updateInstall(): Promise<unknown>;
+  updateOpenPage(which?: string): Promise<unknown>;
+  updateConfig(config: unknown): Promise<unknown>;
+  onUpdateState: FedoListener<[state: import('./types.js').UpdateState]>;
+  onOpenPath: FedoListener<[path: string]>;
+  ready(): Promise<{ files: string[]; role?: string; payload?: { restore?: import('./types.js').SessionWindow; claimed?: string[] }; alwaysOnTop?: boolean; dragging?: boolean }>;
+  reloadWindows(): Promise<unknown>;
+  onUiLangChanged: FedoListener;
+  onRequestClose: FedoListener;
+  onFileChanged: FedoListener<[path: string]>;
+}
+
+/** values main.ts and the app put on the window, and Chromium APIs missing from lib.dom */
 interface Window {
+  api: FedoApi;
   __nvFonts?: string[];
   __nvFaFaces?: Set<string>;
+  __nvReady?: boolean;
   queryLocalFonts(): Promise<{ family: string }[]>;
+  // hooks the tests use when the page runs on shim.ts
+  __nv?: unknown;
+  __fd?: unknown;
+  /** legacy fallback for paste events without their own clipboard */
+  clipboardData?: DataTransfer;
+  __ai?: { key?: string; reply?: (job: unknown) => string | { error: unknown }; delay?: number; fallback?: boolean };
+  __aiJobs?: unknown[];
+  __aiCancel?: string;
+  __marks?: Record<string, unknown[]>;
+  __upd?: import('./types.js').UpdateState;
+  __nvSettings?: Record<string, unknown>;
+  __closed?: boolean;
+  __installed?: boolean;
+  __export?: string;
+  __opened?: string;
+  __newWindow?: number;
+  __detached?: unknown;
+}
+
+interface Navigator {
+  keyboard?: EventTarget & { getLayoutMap?: () => Promise<Map<string, string>> };
 }

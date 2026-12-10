@@ -10,40 +10,48 @@ import en from './i18n/en.js';
 
 export const DEFAULT_LANG = 'fa';
 /** UI languages; `name` is the language's own name (shown as-is in the language selector) */
-export const UI_LANGS = Object.freeze({
-  fa: Object.freeze({ name: 'فارسی', dir: 'rtl', locale: 'fa-IR', dict: Object.freeze(fa) }),
-  en: Object.freeze({ name: 'English', dir: 'ltr', locale: 'en-US', dict: Object.freeze(en) }),
+interface UiLanguage {
+  name: string;
+  dir: 'rtl' | 'ltr';
+  locale: string;
+  dict: Readonly<Record<string, string | undefined>>;
+}
+const BUILT_IN: { fa: UiLanguage; en: UiLanguage } = Object.freeze({
+  fa: Object.freeze<UiLanguage>({ name: 'فارسی', dir: 'rtl', locale: 'fa-IR', dict: Object.freeze(fa) }),
+  en: Object.freeze<UiLanguage>({ name: 'English', dir: 'ltr', locale: 'en-US', dict: Object.freeze(en) }),
 });
+export const UI_LANGS: typeof BUILT_IN & Readonly<Record<string, UiLanguage | undefined>> = BUILT_IN;
 
-let current = DEFAULT_LANG;
-const warned = new Set();
-const DEV = !!import.meta.env?.DEV;
+let current: string = DEFAULT_LANG;
+const warned = new Set<string>();
+const language = (id: string): UiLanguage => UI_LANGS[id] || BUILT_IN.fa;
+// missing when the module runs outside Vite
+const isDev = (env: ImportMetaEnv | undefined): boolean => !!env?.DEV;
+const DEV = isDev(import.meta.env);
 
 export const getLang = () => current;
-export const langDir = (lang = current) => (UI_LANGS[lang] || UI_LANGS[DEFAULT_LANG]).dir;
-export const langLocale = (lang = current) => (UI_LANGS[lang] || UI_LANGS[DEFAULT_LANG]).locale;
+export const langDir = (lang = current) => language(lang).dir;
+export const langLocale = (lang = current) => language(lang).locale;
 
 /** Set the UI language and mirror it on <html lang dir>. Unknown values fall back to Persian. */
-export function setLang(lang) {
+export function setLang(lang: string): string {
   current = Object.hasOwn(UI_LANGS, lang) ? lang : DEFAULT_LANG;
-  const root = globalThis.document?.documentElement;
+  const root = typeof document === 'undefined' ? undefined : document.documentElement;
   if (root) {
     root.lang = current;
-    root.dir = UI_LANGS[current].dir;
+    root.dir = language(current).dir;
   }
   return current;
 }
 
 /** The UI string for `key` in the current language, with {placeholders} filled from `vars`. */
-export function t(key, vars) {
-  const own = UI_LANGS[current].dict;
-  let str;
-  if (Object.hasOwn(own, key)) str = own[key];
-  else if (Object.hasOwn(fa, key)) str = fa[key];
-  else {
+export function t(key: string, vars?: Record<string, string | number | null | undefined>): string {
+  const own = language(current).dict;
+  const str = Object.hasOwn(own, key) ? own[key] : Object.hasOwn(BUILT_IN.fa.dict, key) ? BUILT_IN.fa.dict[key] : undefined;
+  if (str === undefined) {
     if (DEV && !warned.has(key)) { warned.add(key); console.warn(`[i18n] missing key: ${key}`); }
     return key;
   }
   if (!vars) return str;
-  return str.replace(/\{(\w+)\}/g, (m, k) => (Object.hasOwn(vars, k) && vars[k] != null ? String(vars[k]) : m));
+  return str.replace(/\{(\w+)\}/g, (m: string, k: string) => (Object.hasOwn(vars, k) && vars[k] != null ? String(vars[k]) : m));
 }

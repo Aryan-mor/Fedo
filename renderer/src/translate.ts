@@ -85,6 +85,7 @@ export function openTranslate(opts) {
     state: 'loading', // loading | done | err
     menu: '', // '' | 'from' | 'to'
     seq: 0,
+    err: null as string | null,
   };
 
   // ---- the card ----
@@ -145,7 +146,7 @@ export function openTranslate(opts) {
       qa(I.below, t('translate.insertBelow'), () => insertBelow(r.text)),
     );
   };
-  const copyText = async (s, b, label) => {
+  const copyText = async (s, b, label?) => {
     try { await navigator.clipboard.writeText(s); } catch { toast(t('translate.copyFailed'), 'err'); return; }
     if (!b) return;
     const old = [...b.childNodes];
@@ -210,7 +211,7 @@ export function openTranslate(opts) {
       run();
     };
     const isEn = getLang() === 'en';
-    const row = (code, faN, enN, icon, note) => {
+    const row = (code, faN, enN, icon?, note?) => {
       const main = isEn ? (enN || faN) : faN;
       const sub = isEn ? (enN && faN !== enN ? faN : '') : enN;
       const b = el('button', { class: 'tr-lr' + (code === cur ? ' on' : ''), role: 'option', 'aria-selected': String(code === cur) },

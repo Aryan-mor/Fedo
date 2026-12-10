@@ -75,7 +75,7 @@ export const pmSearchPlugin = $prose(() => new Plugin({
 
 export function pmEngine(view) {
   const st = () => pmKey.getState(view.state);
-  const setMeta = (meta, extra) => {
+  const setMeta = (meta, extra?) => {
     let tr = view.state.tr.setMeta(pmKey, meta);
     if (extra) tr = extra(tr);
     view.dispatch(tr);
@@ -173,8 +173,13 @@ export function pmApplyEdits(view, edits) {
 }
 
 // ---------------------------------------------------------------- CodeMirror (source mode)
-const setCm = StateEffect.define();
-const cmField = StateField.define({
+interface CmSearch {
+  regex: RegExp | null;
+  matches: { from: number; to: number }[];
+  current: number;
+}
+const setCm = StateEffect.define<Partial<CmSearch>>();
+const cmField = StateField.define<CmSearch>({
   create: () => ({ regex: null, matches: [], current: -1 }),
   update(s, tr) {
     let next = s;

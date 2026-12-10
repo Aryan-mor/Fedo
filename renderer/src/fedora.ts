@@ -14,6 +14,9 @@ import { Slice } from '@milkdown/kit/prose/model';
 import { el, ICON, modal, fa, relTime } from './ui.js';
 import { getView, markdownOf, markdownOfNode, markdownOfDoc, parseMarkdown, dirOfText, setMarkdown } from './editor.js';
 import { LANGS } from './translate.js';
+import { newAiMarkId, newAiRunId } from './ids.js';
+import { closestFrom } from './dom.js';
+import type { AnswerRequest, Card, Character, CharacterPatch, Job, JobResult, MenuElement, MenuOptions, ModelInfo, OutputProgress, PopElement, Review, SettingsElement } from './fedora-types.js';
 import { t as tr, getLang, langDir, langLocale } from './i18n.js';
 import GEMINI_LOGO from './ai-logos/gemini-color.svg?raw';
 import CLAUDE_LOGO from './ai-logos/claude-color.svg?raw';
@@ -76,14 +79,14 @@ let C = null; // the app's context, set by initFedora
 const set = () => C.settings();
 // ---------- the assistant's character: a face for small places, a full figure for big moments ----------
 const pc = (n) => PERSONAL['./chars/personal/' + n + '.webp'];
-export const CHARS = [
+export const CHARS: Character[] = [
   { id: 'fedora', get name() { return tr('ai.defaultName'); }, face: FEDORA_FACE, full: FEDORA_FULL },
   pc('2b-face') ? { id: '2b', name: '2B', face: pc('2b-face'), full: pc('2b-full') || pc('2b-face') } : null,
   pc('9s-face') ? { id: '9s', name: '9S', face: pc('9s-face'), full: pc('9s-full') || pc('9s-face') } : null,
   pc('motoko-face') ? { id: 'motoko', get name() { return tr('ai.char.motoko'); }, face: pc('motoko-face'), full: pc('motoko-full') || pc('motoko-face') } : null,
 ].filter(Boolean);
 /** the chosen character; { id: 'plain' } is the simple icon (earlier versions: a picked or uploaded icon) */
-export function charOf(st = set()) {
+export function charOf(st = set()): Character {
   let id = st.aiChar;
   if (!id) id = st.aiIconCustom ? 'own' : (st.aiIcon | 0) ? 'plain' : 'fedora';
   if (id === 'plain') return { id: 'plain' };
@@ -122,9 +125,9 @@ export function paintBrand() {
   document.querySelectorAll('.fd-tbi:not(.pr)').forEach((n) => { n.innerHTML = toolbarInner(); });
   document.querySelectorAll('.fd-tbn, #btn-fedora .nm').forEach((n) => { n.textContent = aiName(); });
   document.querySelectorAll('#btn-fedora .ic').forEach((n) => { n.innerHTML = aiIconHTML(); });
-  document.querySelectorAll('.fd-work-tx').forEach((n) => { if (n.dataset.kind) n.textContent = workText(n.dataset.kind); });
+  document.querySelectorAll<HTMLElement>('.fd-work-tx').forEach((n) => { if (n.dataset.kind) n.textContent = workText(n.dataset.kind); });
   document.querySelectorAll('.fd-workfig').forEach((n) => { n.innerHTML = fullHTML(set(), 'fd-bob'); });
-  document.querySelectorAll('[data-toolbar-item="nv-ai"]').forEach((n) => { n.setAttribute('aria-label', aiName()); n.title = `${aiName()} (Ctrl+J)`; });
+  document.querySelectorAll<HTMLElement>('[data-toolbar-item="nv-ai"]').forEach((n) => { n.setAttribute('aria-label', aiName()); n.title = `${aiName()} (Ctrl+J)`; });
 }
 // ---------- "{name} is ...ing": one shape for every job that is running ----------
 const WORK_KEY = { rewrite: 'ai.working.rewrite', summary: 'ai.working.summary', translate: 'ai.working.translate', explain: 'ai.working.explain', think: 'ai.working.think', prompt: 'ai.working.prompt' };
@@ -178,7 +181,7 @@ function charHead(sub, onSwitched) {
 export function pickChar(id) {
   const c = CHARS.find((x) => x.id === id);
   const st = set();
-  const patch = { aiChar: id };
+  const patch: CharacterPatch = { aiChar: id };
   if (c) patch.aiName = c.name;
   else if (id === 'own') patch.aiName = st.aiCharName || '';
   else if (id === 'plain') patch.aiName = tr('ai.defaultName');
@@ -188,7 +191,7 @@ export function pickChar(id) {
 function openCharSettings() {
   wantSub = 'id';
   C.openSettings('ai');
-  setTimeout(() => { const w = document.querySelector('.fd-set'); if (w && w._show && wantSub) w._show('id'); wantSub = null; }, 30);
+  setTimeout(() => { const w = document.querySelector<SettingsElement>('.fd-set'); if (w && w._show && wantSub) w._show('id'); wantSub = null; }, 30);
 }
 
 // ---------- service config ----------
@@ -231,7 +234,7 @@ function safeImages(text, sent) {
     .replace(/<img\b[^>]*\bsrc\s*=\s*["']?([^"'\s>]+)["']?[^>]*>/gi, (m, u) => (ok(u) ? m : `[${imgWord}](${u})`));
 }
 
-export function runJob(job, onDelta) {
+export function runJob(job, onDelta?): Job {
   const sent = [job.system || '', ...(job.messages || []).map((m) => m.text || '')].join('\n');
   if (onDelta) { const raw = onDelta; onDelta = (txt) => raw(safeImages(txt, sent)); }
   if (!listening) {
@@ -246,9 +249,9 @@ export function runJob(job, onDelta) {
       else j.reject(msg.error || { kind: 'offline' });
     });
   }
-  const id = 'j' + Date.now().toString(36) + (++jobSeq);
+  const id = newAiRunId(++jobSeq);
   let resolve; let reject;
-  const promise = new Promise((a, b) => { resolve = a; reject = b; });
+  const promise = new Promise<JobResult>((a, b) => { resolve = a; reject = b; });
   live.set(id, { text: '', sent, onDelta, resolve, reject });
   if (!cfgOf().model) { live.delete(id); setTimeout(() => reject({ kind: 'nomodel' }), 0); return { promise, cancel: () => {} }; }
   C.api.aiRun(id, cfgOf(), job).catch((e) => { live.delete(id); reject({ kind: 'offline', message: String(e) }); });
@@ -256,7 +259,7 @@ export function runJob(job, onDelta) {
 }
 
 /** localized text for an error; actions: [{ label, run }] */
-function errorText(e, retry) {
+function errorText(e, retry): [title: string, text: string, actions: { label: string; run: () => unknown }[]] {
   const st = set();
   const gem = cfgOf(st).provider === 'gemini';
   const goSet = { label: tr('settings.title'), run: () => C.openSettings('ai') };
@@ -357,7 +360,7 @@ const cleanReply = (s) => {
 };
 
 /** replace the range with Markdown; returns the new { from, to } */
-function replaceRange(t, r, md, tr0) {
+function replaceRange(t, r, md, tr0?) {
   const view = getView(t.crepe);
   const { state } = view;
   const doc = parseMarkdown(t.crepe, md);
@@ -524,7 +527,7 @@ function locate(doc, m) {
 }
 
 // ---------- shared card bits ----------
-let openCard = null; // { close() }
+let openCard: Card | null = null;
 export function closeFedora() { if (openCard) { const c = openCard; openCard = null; c.close(); } }
 export const fedoraOpen = () => !!openCard;
 
@@ -544,7 +547,7 @@ function placeUnder(box, view, from, to) {
   box.style.right = right + 'px';
 }
 /** a card that follows the selection and closes on outside click / Esc */
-function card(cls, label, t, range, onEsc) {
+function card(cls, label, t, range, onEsc?) {
   closeFedora();
   const view = getView(t.crepe);
   if (!range.doc) { try { view.dispatch(view.state.tr.setMeta(markKey, { sel: { from: range.from, to: range.to } }).setMeta('addToHistory', false)); } catch {} }
@@ -585,7 +588,7 @@ function card(cls, label, t, range, onEsc) {
   document.addEventListener('keydown', onKey, true);
   window.addEventListener('resize', place);
   document.addEventListener('scroll', place, true);
-  const self = {
+  const self: Card = {
     box, place, view,
     onClose: null,
     close: () => {
@@ -634,7 +637,7 @@ function scopeSeg(t, which, anchor) {
   const r = rangeOf(v);
   const hasSel = !!(r && !r.code);
   const words = hasSel ? v.state.doc.textBetween(r.from, r.to, ' ', ' ').split(/\s+/).filter(Boolean).length : 0;
-  const btn = (k, label, extra, dis) => el('button', { class: (k === which ? 'on' : '') + (dis ? ' dis' : ''), role: 'radio', 'aria-checked': String(k === which), 'aria-disabled': dis ? 'true' : null,
+  const btn = (k, label, extra?, dis?) => el('button', { class: (k === which ? 'on' : '') + (dis ? ' dis' : ''), role: 'radio', 'aria-checked': String(k === which), 'aria-disabled': dis ? 'true' : null,
     onclick: () => {
       if (dis || k === which) return;
       const a = anchor || document.getElementById('btn-fedora');
@@ -658,7 +661,7 @@ export function openTopFedora(t, anchor) {
   const r = t.mode !== 'source' ? rangeOf(getView(t.crepe)) : null;
   if (r && !r.code) openFedora(t, anchor, { atButton: true }); else openDocFedora(t, anchor);
 }
-export async function openFedora(t, anchor = null, opts = {}) {
+export async function openFedora(t, anchor = null, opts: MenuOptions = {}) {
   if (!t || !t.crepe || !aiOn()) return;
   if (openCard && openCard.anchor && openCard.anchor === anchor && !opts.atButton) { closeFedora(); return; }
   if (t.mode === 'source') { C.toast(tr('ai.toast.noSource', { name: aiName() }), 'info'); return; }
@@ -692,7 +695,7 @@ export async function openFedora(t, anchor = null, opts = {}) {
   let sub = null;
   const closeSub = () => { if (sub) { sub.remove(); sub = null; } c.box.querySelectorAll('.fd-mi.on').forEach((n) => n.classList.remove('on')); };
   let hoverT = null;
-  const item = (icon, label, run, hint, hasSub) => {
+  const item = (icon, label, run, hint?, hasSub?) => {
     const b = el('button', { class: 'fd-mi', role: 'menuitem', 'aria-haspopup': hasSub ? 'menu' : null }, el('span', { class: 'ic', html: icon }), el('span', { class: 't' }, label), hint ? el('small', {}, hint) : null, hasSub ? el('span', { class: 'ch', html: I.sub }) : null);
     b.addEventListener('click', () => run(b, true));
     // submenus open on hover too, after a short rest (passing over the item on the way does nothing)
@@ -951,7 +954,7 @@ async function applyChange(t, range, { cmd, beforeMd, beforeText, afterMd }) {
   const view = getView(t.crepe);
   const { tr, from, to } = replaceRange(t, range, afterMd);
   const afterText = tr.doc.textBetween(from, to, '\n', ' ').trim();
-  const mark = { id: 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), time: Date.now(), cmd, scope: tr('ai.scope.shortSel'),
+  const mark = { id: newAiMarkId(), time: Date.now(), cmd, scope: tr('ai.scope.shortSel'),
     inline: !!range.inline && tr.doc.resolve(from).parent.isTextblock, from, to, beforeMd, afterMd, beforeText, afterText, hist };
   closeHistory(tr);
   view.dispatch(tr.setMeta(markKey, { add: mark }).scrollIntoView());
@@ -996,11 +999,11 @@ function mdLite(md) {
     } else target.append(inline(lines.join('\n'), el('p', { dir: 'auto' })));
   }
   // the same direction rule as the document: any Persian letter → right to left
-  root.querySelectorAll('p, ul, ol').forEach((n) => { n.dir = dirOfText(n.textContent) || 'auto'; });
+  root.querySelectorAll<HTMLElement>('p, ul, ol').forEach((n) => { n.dir = dirOfText(n.textContent) || 'auto'; });
   return root;
 }
 
-async function runAnswer(t, range, { kind, level, example, question, answer, system, userText, name }) {
+async function runAnswer(t, range, { kind, level, example, question, answer, system, userText, name }: AnswerRequest) {
   if (!(await noticeOk())) return;
   const text = kind === 'prompt' ? '' : selectionMd(t, range);
   const levelName = tr((LEVELS.find((x) => x[0] === level) || LEVELS[0])[1]);
@@ -1049,7 +1052,7 @@ async function runAnswer(t, range, { kind, level, example, question, answer, sys
     body.classList.add('fd-chat');
     // the user on the right, the character on the left with its face at the edge of the bubble
     const you = (q) => el('div', { class: 'fd-msg me' }, el('div', { class: 'bub', dir: 'auto' }, q));
-    const ai = (content, working) => el('div', { class: 'fd-msg ai' }, el('div', { class: 'bub' }, content),
+    const ai = (content, working?) => el('div', { class: 'fd-msg ai' }, el('div', { class: 'bub' }, content),
       working ? el('span', { class: 'fd-wring sm' }, el('span', { class: 'fc fd-bob', html: aiIconHTML() })) : el('span', { class: 'fc', html: aiIconHTML() }));
     body.append(you(firstQ));
     turns.forEach((x, i) => {
@@ -1157,11 +1160,11 @@ async function runFree(t, range, q) {
 }
 
 // ---------- markers: popover, list, detail ----------
-let popEl = null;
+let popEl: PopElement | null = null;
 function closePop() { if (popEl) { const p = popEl; popEl = null; p._cleanup(); } }
 function pop(cls, label, anchorRect, build, side = 'left') {
   closePop();
-  const box = el('div', { class: 'fd-pop ' + cls, dir: langDir(), role: 'dialog', 'aria-label': label });
+  const box: PopElement = el('div', { class: 'fd-pop ' + cls, dir: langDir(), role: 'dialog', 'aria-label': label });
   document.body.append(box);
   const paint = () => { box.replaceChildren(...build(paint)); position(); };
   const position = () => {
@@ -1186,7 +1189,7 @@ function pop(cls, label, anchorRect, build, side = 'left') {
   return box;
 }
 
-function markRow(t, m, { onDetail, full }) {
+function markRow(t, m, { onDetail, full }: { onDetail?: (mark) => void; full?: boolean }) {
   const edited = editedSince(t, m);
   const ex = m.beforeText && m.beforeText.length > 60 ? m.beforeText.slice(0, 60) + '…' : (m.beforeText || '');
   return el('div', { class: 'fd-it', onmouseenter: () => focusMark(t, m.id) },
@@ -1390,15 +1393,15 @@ function modelPicker({ label, value, list, none, onPick }) {
   const tested = list.some((m) => m.status);
   const cur = list.find((m) => m.id === value);
   // in the list every tested model gets its tag, «فعال» too; on the button only a problem is worth showing
-  const tagOf = (m, all) => (m && m.status && MODEL_TAG[m.status] && (all || m.status !== 'ok') ? el('span', { class: 'fd-mt ' + MODEL_TAG[m.status][1] }, tr(MODEL_TAG[m.status][0])) : null);
+  const tagOf = (m, all?) => (m && m.status && MODEL_TAG[m.status] && (all || m.status !== 'ok') ? el('span', { class: 'fd-mt ' + MODEL_TAG[m.status][1] }, tr(MODEL_TAG[m.status][0])) : null);
   const btn = el('button', { class: 'fd-mp', 'aria-haspopup': 'listbox', 'aria-label': label },
     el('span', { class: 'nm', dir: value ? 'ltr' : langDir() }, value || none || tr('ai.model.choose')), tagOf(cur), el('span', { class: 'cv', html: ICON.chevDown }));
   btn.addEventListener('click', () => {
-    if (document.querySelector('.fd-mpop')) { document.querySelector('.fd-mpop')._close(); return; }
+    if (document.querySelector('.fd-mpop')) { document.querySelector<MenuElement>('.fd-mpop')._close(); return; }
     const q = el('input', { type: 'text', placeholder: tr('ai.model.searchPh', { count: fa(list.length) }), 'aria-label': tr('ai.model.searchLabel'), spellcheck: 'false' });
     const rows = el('div', { class: 'fd-mlist', role: 'listbox', 'aria-label': label });
     const manual = el('button', { class: 'fd-mman' }, el('span', { class: 'ic', html: ICON.edit }), tr('ai.model.manualBtn'));
-    const box = el('div', { class: 'fd-mpop', dir: langDir() }, el('label', { class: 'fd-ms' }, el('span', { class: 'ic', html: ICON.search }), q), rows, manual);
+    const box: MenuElement = el('div', { class: 'fd-mpop', dir: langDir() }, el('label', { class: 'fd-ms' }, el('span', { class: 'ic', html: ICON.search }), q), rows, manual);
     document.body.append(box);
     let items = []; let focus = -1;
     const pick = (v) => { close(); onPick(v); };
@@ -1474,7 +1477,7 @@ function modelPicker({ label, value, list, none, onPick }) {
 // ---------- settings section ----------
 export function settingsSection(h) {
   const { row, group, label, sw, seg } = h;
-  const wrap = el('div', { class: 'fd-set' });
+  const wrap: SettingsElement = el('div', { class: 'fd-set' });
   let sub = 'conn';
   const tabs = el('div', { class: 'fd-subtabs', role: 'tablist', 'aria-label': tr('settings.ai.tabsLabel') });
   const pane = el('div', {});
@@ -1492,7 +1495,7 @@ export function settingsSection(h) {
     const claude = s.aiProvider === 'anthropic';
     const openai = s.aiProvider === 'openai';
     const gem = !oai && !claude && !openai;
-    const prov = (v, title, hint, icon, ltr) => {
+    const prov = (v, title, hint, icon, ltr?) => {
       const on = (s.aiProvider || 'gemini') === v;
       const b = el('button', { class: 'fd-pc' + (on ? ' on' : ''), role: 'radio', 'aria-checked': String(on) },
         el('span', { class: 'pic', html: icon }), el('span', { class: 'pt' }, el('b', ltr ? { dir: 'ltr' } : {}, title), el('small', {}, hint)), el('span', { class: 'rd' }));
@@ -1561,7 +1564,7 @@ export function settingsSection(h) {
       checkBtn.textContent = tr('settings.ai.checkAgain');
       if (r.ok) {
         // a plain refresh keeps the last test's results (and leaves out what that test found missing)
-        const prev = !probe && models && models.some((m) => m.status) ? new Map(models.map((m) => [m.id, m])) : null;
+        const prev = !probe && models && models.some((m) => m.status) ? new Map<string, ModelInfo>(models.map((m) => [m.id, m])) : null;
         if (prev && !oai) { r.models = r.models.filter((m) => prev.has(m.id)).map((m) => ({ ...m, status: prev.get(m.id).status })); r.probed = set().aiProbedAt; }
         models = r.models;
         const cache = { ...(set().aiModelCache || {}) };
@@ -1684,7 +1687,7 @@ export function settingsSection(h) {
       tile('plain', tr('settings.ai.char.none'), S((AI_ICONS[s.aiIcon | 0] || AI_ICONS[0])[1])),
       tile('own', tr('settings.ai.char.own'), ownFace ? imgHTML(s.aiCharFull || ownFace, '') : S('M12 5v14M5 12h14'), ownFace ? '' : ' up'));
     // the user's own character: a face (needed) and a full figure (optional), made small on the way in
-    const shrink = (file, size) => new Promise((res, rej) => {
+    const shrink = (file, size) => new Promise<string>((res, rej) => {
       if (file.size > 10 * 1024 * 1024) { rej(new Error('big')); return; }
       const url = URL.createObjectURL(file);
       const img = new Image();
@@ -1700,14 +1703,14 @@ export function settingsSection(h) {
       img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('bad')); };
       img.src = url;
     });
-    const slot = (key, title, hint, size, optional) => {
+    const slot = (key: string, title, hint, size, optional) => {
       const file = el('input', { type: 'file', accept: 'image/png,image/webp,image/svg+xml,image/jpeg', hidden: true });
       file.addEventListener('change', async () => {
         const f = file.files && file.files[0];
         if (!f) return;
         try {
           const data = await shrink(f, size);
-          const patch = { [key]: data, aiChar: 'own' };
+          const patch: CharacterPatch = { [key]: data, aiChar: 'own' };
           if (key === 'aiCharFace' && s.aiIconCustom) patch.aiIconCustom = null;
           C.updateSettings(patch); paintBrand(); again();
         } catch (e) { C.toast(e.message === 'big' ? tr('settings.ai.char.imgTooBig') : tr('settings.ai.char.imgBad'), 'warn'); }
@@ -1805,7 +1808,7 @@ const segRow = (opts, get, setv, label) => {
   return box;
 };
 
-export async function openDocFedora(t, anchor, opts = {}) {
+export async function openDocFedora(t, anchor, opts: MenuOptions = {}) {
   if (!t || !t.crepe || !aiOn()) return;
   if (openCard && openCard.anchor === anchor) { closeFedora(); return; }
   if (t.mode === 'source') { C.toast(tr('ai.toast.noSource', { name: aiName() }), 'info'); return; }
@@ -1850,7 +1853,7 @@ export async function openDocFedora(t, anchor, opts = {}) {
     else sub.style.right = 'calc(100% + 6px)';
     const f = sub.querySelector('input'); if (f) f.focus();
   };
-  const item = (icon, label, run, hasSub) => {
+  const item = (icon, label, run, hasSub?) => {
     const b = el('button', { class: 'fd-mi', role: 'menuitem', 'aria-haspopup': hasSub ? 'menu' : null }, el('span', { class: 'ic', html: icon }), el('span', { class: 't' }, label), hasSub ? el('span', { class: 'ch', html: I.sub }) : null);
     b.addEventListener('click', () => run(b, true));
     b.addEventListener('mouseenter', () => {
@@ -2050,7 +2053,7 @@ function acceptItems(t, ids, rv) {
     if (cur !== it.oldText) { done.push(it.id); continue; }
     const r = replaceRange(t, { from: it.from, to: it.to, inline: false }, it.newMd, tx);
     tx = r.tr;
-    marks.push({ id: 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), time: Date.now(), cmd: rv.cmd, scope: tr('ai.scope.doc'), inline: false,
+    marks.push({ id: newAiMarkId(), time: Date.now(), cmd: rv.cmd, scope: tr('ai.scope.doc'), inline: false,
       from: r.from, to: r.to, beforeMd: it.oldMd, afterMd: it.newMd, beforeText: it.oldText, afterText: r.tr.doc.textBetween(r.from, r.to, '\n', ' ').trim(), hist: rv.hist });
     done.push(it.id);
   }
@@ -2168,7 +2171,7 @@ async function runReview(t, action, presetMd = null) {
   if (t.path) { const r = await C.api.historyAdd(t.path, t.crepe.getMarkdown(), 'auto').catch(() => null); hist = r && r.id; }
   const ids = groups.map((_g, i) => 'g' + i);
   view.dispatch(view.state.tr.setMeta(reviewKey, { items: [], groups: groups.map((g, i) => ({ id: ids[i], from: g.from, to: g.to })), cur: null }).setMeta('addToHistory', false));
-  const rv = { cmd: action.label, kind: action.kind || 'rewrite', hist, accepted: 0, total: groups.length, done: 0, busy: true, found: 0, cancel: null };
+  const rv: Review = { cmd: action.label, kind: action.kind || 'rewrite', hist, accepted: 0, total: groups.length, done: 0, busy: true, found: 0, cancel: null };
   reviewRun.set(t, rv);
   reviewBar(t, rv);
   let stopped = false;
@@ -2332,7 +2335,7 @@ async function runOutput(src, kind, o) {
   floatBox(t).append(bar);
   const srcLink = el('button', { class: 'fd-link', onclick: () => C.activate(src) }, docTitle(src));
   let job = null; let stopped = false;
-  const paintBar = (s) => {
+  const paintBar = (s: OutputProgress) => {
     const wk = { summary: 'summary', explain: 'explain', translate: 'translate', prompt: 'prompt' }[kind] || 'rewrite';
     bar.replaceChildren(...[s.working ? workFig(36) : el('span', { class: 'ic', html: aiIconHTML() }),
       s.working ? el('span', { class: 'fd-wk' }, ...workLine(wk)) : el('span', { class: 'tx' }, label, tr('ai.out.from'), srcLink, cut && kind !== 'translate' && kind !== 'prompt' ? tr('ai.out.firstPartOnly') : ''),
@@ -2351,7 +2354,7 @@ async function runOutput(src, kind, o) {
     }
   };
   let shown = ''; let timer = 0;
-  const show = (text, now) => {
+  const show = (text, now?) => {
     shown = text;
     if (now) { clearTimeout(timer); timer = 0; setMarkdown(t.crepe, text); return; }
     if (timer) return;
@@ -2362,7 +2365,7 @@ async function runOutput(src, kind, o) {
     stopped = false;
     t.pane.querySelectorAll('.fd-srcerr').forEach((n) => n.remove());
     if (kind !== 'translate') {
-      const s = { working: true, total: 1, done: 0 };
+      const s: OutputProgress = { working: true, total: 1, done: 0 };
       t.aiOut.working = true; C.renderTabs();
       paintBar(s); floatBox(t).append(bar);
       job = runJob({ system, messages: [{ role: 'user', text: md }], temperature: 0.4 }, (x) => show(cleanReply(x)));
@@ -2381,7 +2384,7 @@ async function runOutput(src, kind, o) {
     // translation: part by part, so a long document never hits the reply limit and a cut keeps what is done
     const parts = chunksOf(src, md);
     const outParts = [];
-    const s = { working: true, total: parts.length, done: 0 };
+    const s: OutputProgress = { working: true, total: parts.length, done: 0 };
     const step = async (from) => {
       s.working = true; s.err = null; t.aiOut.working = true; C.renderTabs();
       t.pane.querySelectorAll('.fd-srcerr').forEach((n) => n.remove());
@@ -2461,7 +2464,7 @@ function openPromptSettings() {
   wantSub = 'prompts';
   C.openSettings('ai');
   // the section may already be built: switch its tab
-  setTimeout(() => { const w = document.querySelector('.fd-set'); if (w && w._show && wantSub) { w._show('prompts'); } wantSub = null; }, 30);
+  setTimeout(() => { const w = document.querySelector<SettingsElement>('.fd-set'); if (w && w._show && wantSub) { w._show('prompts'); } wantSub = null; }, 30);
 }
 
 function promptItem(p, run, closeSub, keep) {
@@ -2843,7 +2846,7 @@ export function initFedora(ctx) {
   if (window.__nv) window.__fd = { marks: (n) => marksOf(ctx.tabOf(n)).map((m) => ({ from: m.from, to: m.to, cmd: m.cmd, a: (m.afterText || '').slice(0, 30) })) };
   // a click on a marker beside the text
   document.addEventListener('mousedown', (e) => {
-    const b = e.target.closest && e.target.closest('.fd-mk');
+    const b = closestFrom(e.target, '.fd-mk');
     if (!b) return;
     e.preventDefault(); e.stopPropagation();
     const t = ctx.tabOf(b);

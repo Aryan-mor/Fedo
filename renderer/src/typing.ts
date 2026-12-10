@@ -1,6 +1,8 @@
 // Typing helpers: auto-pairing, wrap-selection, paste behaviour, LTR islands inside RTL text
 import { $prose } from '@milkdown/kit/utils';
 import { Plugin, PluginKey, TextSelection } from '@milkdown/kit/prose/state';
+import type { EditorState, Transaction } from '@milkdown/kit/prose/state';
+import type { Node as ProseNode } from '@milkdown/kit/prose/model';
 import { Decoration, DecorationSet } from '@milkdown/kit/prose/view';
 import { toggleMark } from '@milkdown/kit/prose/commands';
 import { keymap } from '@milkdown/kit/prose/keymap';
@@ -8,21 +10,21 @@ import { keymap } from '@milkdown/kit/prose/keymap';
 /** switches set from Settings › نوشتن */
 export const typingOpts = { autoPair: true, pasteLink: true, plainAfterPaste: true };
 
-const PAIRS = { '"': '"', "'": "'", '(': ')', '[': ']', '{': '}', '«': '»', '“': '”' };
+const PAIRS: Record<string, string> = { '"': '"', "'": "'", '(': ')', '[': ']', '{': '}', '«': '»', '“': '”' };
 const CLOSERS = new Set(Object.values(PAIRS));
 const SYMMETRIC = new Set(['"', "'"]);
 const WORD = /[\p{L}\p{N}_]/u;
 // typing one of these with text selected wraps it in a style instead of replacing it
-const WRAP_MARKS = { '*': 'strong', _: 'emphasis', '~': 'strike_through', '`': 'inlineCode' };
+const WRAP_MARKS: Record<string, string> = { '*': 'strong', _: 'emphasis', '~': 'strike_through', '`': 'inlineCode' };
 
-function inCode(state) {
+function inCode(state: EditorState): boolean {
   const $f = state.selection.$from;
   if ($f.parent.type.spec.code) return true;
   const ic = state.schema.marks.inlineCode;
   return !!(ic && ic.isInSet(state.storedMarks || $f.marks()));
 }
-const charBefore = (state, pos) => (pos > state.selection.$from.start() ? state.doc.textBetween(pos - 1, pos, '\0', '\0') : '');
-const charAfter = (state, pos) => (pos < state.selection.$from.end() ? state.doc.textBetween(pos, pos + 1, '\0', '\0') : '');
+const charBefore = (state: EditorState, pos: number): string => (pos > state.selection.$from.start() ? state.doc.textBetween(pos - 1, pos, '\0', '\0') : '');
+const charAfter = (state: EditorState, pos: number): string => (pos < state.selection.$from.end() ? state.doc.textBetween(pos, pos + 1, '\0', '\0') : '');
 
 export const autoPair = $prose(() => new Plugin({
   key: new PluginKey('nv-autopair'),
@@ -33,14 +35,16 @@ export const autoPair = $prose(() => new Plugin({
       const sel = state.selection;
 
       // wrap a selection in a style: * bold, _ italic, ~ strikethrough, ` code
-      if (!sel.empty && WRAP_MARKS[text]) {
-        const mark = state.schema.marks[WRAP_MARKS[text]];
+      const style = WRAP_MARKS[text];
+      if (!sel.empty && style) {
+        const mark = state.schema.marks[style];
         if (mark) return toggleMark(mark)(state, view.dispatch);
       }
       if (!typingOpts.autoPair) return false;
       // wrap a selection in a pair: (text) "text" «text»
-      if (!sel.empty && PAIRS[text]) {
-        const tr = state.tr.insertText(PAIRS[text], to).insertText(text, from);
+      const closer = PAIRS[text];
+      if (!sel.empty && closer) {
+        const tr = state.tr.insertText(closer, to).insertText(text, from);
         tr.setSelection(TextSelection.create(tr.doc, from + 1, to + 1));
         view.dispatch(tr);
         return true;
@@ -53,12 +57,12 @@ export const autoPair = $prose(() => new Plugin({
         view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, from + 1)));
         return true;
       }
-      if (!PAIRS[text]) return false;
+      if (!closer) return false;
       const prev = charBefore(state, from);
       // don't pair before a word, and don't pair quotes right after a letter (don't, "word")
       if (next && WORD.test(next)) return false;
       if (SYMMETRIC.has(text) && prev && WORD.test(prev)) return false;
-      const tr = state.tr.insertText(text + PAIRS[text], from, to);
+      const tr = state.tr.insertText(text + closer, from, to);
       tr.setSelection(TextSelection.create(tr.doc, from + 1));
       view.dispatch(tr);
       return true;
@@ -122,23 +126,25 @@ const ISLAND_RE = /<(?:https?:|mailto:)[^>\s]+>|(?:https?:\/\/|www\.)[^\s؀-ۿ«
 // English text inside «…» or "…": isolate the whole phrase so its own ? or ! stays at its end
 const QUOTE_RE = /[«"“]([^«»"“”\n]{2,300})[»"”]/g;
 const TRAIL = /[.,:;!?)»"']+$/;
-const islandCache = new WeakMap();
-function islandsOf(node) {
-  if (islandCache.has(node)) return islandCache.get(node);
-  const out = [];
+const islandCache = new WeakMap<ProseNode, [from: number, to: number][]>();
+type Range = [from: number, to: number];
+function islandsOf(node: ProseNode): Range[] {
+  const cached = islandCache.get(node);
+  if (cached) return cached;
+  const out: Range[] = [];
   let offset = 0;
   node.forEach((child) => {
     if (child.isText && !child.marks.some((m) => m.type.name === 'inlineCode' || m.type.name === 'link')) {
       ISLAND_RE.lastIndex = 0;
       let m;
-      while ((m = ISLAND_RE.exec(child.text))) {
+      while ((m = ISLAND_RE.exec(child.text || ''))) {
         let s = m[0];
         if (!s.startsWith('<')) s = s.replace(TRAIL, '');
         if (s.length > 1) out.push([offset + m.index, offset + m.index + s.length]);
       }
       QUOTE_RE.lastIndex = 0;
-      while ((m = QUOTE_RE.exec(child.text))) {
-        const inner = m[1];
+      while ((m = QUOTE_RE.exec(child.text || ''))) {
+        const inner = m[1] || '';
         if (/[\u0600-\u06FF]/.test(inner) || !/^[\s([]*[A-Za-z0-9]/.test(inner)) continue;
         const a = offset + m.index + 1, b = a + inner.length;
         if (!out.some(([x, y]) => x < b && a < y)) out.push([a, b]);
@@ -149,9 +155,9 @@ function islandsOf(node) {
   islandCache.set(node, out);
   return out;
 }
-const islandKey = new PluginKey('nv-ltr-islands');
-function islandDecos(doc, from = 0, to = doc.content.size) {
-  const decos = [];
+const islandKey = new PluginKey<DecorationSet>('nv-ltr-islands');
+function islandDecos(doc: ProseNode, from = 0, to = doc.content.size): Decoration[] {
+  const decos: Decoration[] = [];
   doc.nodesBetween(from, to, (node, pos) => {
     if (node.type.spec.code) return false;
     if (!node.isTextblock) return true;
@@ -161,9 +167,9 @@ function islandDecos(doc, from = 0, to = doc.content.size) {
   return decos;
 }
 /** the top-level blocks touched by a transaction, as [from, to] in the new document */
-export function changedBlocks(tr) {
+export function changedBlocks(tr: Transaction): [from: number, to: number][] {
   const doc = tr.doc;
-  const out = [];
+  const out: Range[] = [];
   tr.mapping.maps.forEach((map, i) => {
     const rest = tr.mapping.slice(i + 1);
     map.forEach((_a, _b, from, to) => {
@@ -181,11 +187,11 @@ export function changedBlocks(tr) {
   // one range per block: a transaction can hold hundreds of steps on the same block (e.g. renumbering
   // every item of a long list), and redoing that block once per step froze the window for many seconds
   out.sort((x, y) => x[0] - y[0]);
-  const merged = [];
+  const merged: Range[] = [];
   for (const r of out) {
     const last = merged[merged.length - 1];
     if (last && r[0] <= last[1]) last[1] = Math.max(last[1], r[1]);
-    else merged.push(r.slice());
+    else merged.push([r[0], r[1]]);
   }
   return merged;
 }

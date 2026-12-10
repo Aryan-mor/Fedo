@@ -9,6 +9,8 @@ import { textColorPlugins } from './textcolor.js';
 import { ICON, fa } from './ui.js';
 import { GOOGLE_ICON, TRANSLATE_ICON } from './translate.js';
 import { t as tr } from './i18n.js';
+import type { Node as ProseNode } from '@milkdown/kit/prose/model';
+import type { EditorView as ProseView } from '@milkdown/kit/prose/view';
 
 // Table cells with no alignment follow their text direction (right for Persian) instead of
 // being forced to "left"; an alignment picked by the user is kept and written to the file.
@@ -177,7 +179,7 @@ const dirPlugin = $prose(() => new Plugin({
       view.dom.classList.toggle('nv-big', view.state.doc.childCount > BIG_DOC);
       if (timer || view.isDestroyed) return;
       if (dirKey.getState(view.state).done >= view.state.doc.content.size) return;
-      timer = (window.requestIdleCallback || setTimeout)(step, { timeout: 60 });
+      timer = window.requestIdleCallback ? window.requestIdleCallback(step, { timeout: 60 }) : window.setTimeout(step);
     };
     plan();
     return { update: plan, destroy: () => { if (timer) (window.cancelIdleCallback || clearTimeout)(timer); } };
@@ -216,7 +218,7 @@ function dirDecos(doc, from, to, force) {
     }
     if (DIR_BLOCKS.has(t)) {
       const d = force && !node.isTextblock ? force : dirOfNode(node);
-      const attrs = d ? { dir: d } : {};
+      const attrs: { dir?: string; class?: string } = d ? { dir: d } : {};
       // a short paragraph that is entirely bold works as a sub-heading: give it heading spacing
       if (t === 'paragraph' && node.childCount && node.textContent.trim().length && node.textContent.length < 140) {
         let allBold = true;
@@ -238,7 +240,13 @@ let lastPointer = 0;
  * selected and copied, and it can be edited; the change goes into the document on Enter, Esc or leaving it.
  */
 class RawHtmlView {
-  constructor(node, view, getPos) {
+  declare node: ProseNode;
+  declare view: ProseView;
+  declare getPos: () => number | undefined;
+  declare dom: HTMLSpanElement;
+  declare inner: HTMLSpanElement;
+
+  constructor(node: ProseNode, view: ProseView, getPos: () => number | undefined) {
     this.node = node; this.view = view; this.getPos = getPos;
     this.dom = document.createElement('span');
     this.dom.className = 'nv-raw-html';
@@ -509,7 +517,7 @@ export async function createEditor(root, markdownText, hooks) {
             const h = el.getBoundingClientRect().height - (parseInt(st.paddingTop, 10) || 0) - (parseInt(st.paddingBottom, 10) || 0);
             let n = 0;
             active.node.descendants((x) => { n += x.childCount; });
-            return n > 2 || blockDom.getBoundingClientRect().height < h ? side + '-start' : side;
+            return n > 2 || blockDom.getBoundingClientRect().height < h ? `${side}-start` : side;
           },
         },
       },
@@ -663,6 +671,7 @@ export function jumpTo(crepe, pos) {
 // ---------- source mode ----------
 export const readOnlyComp = new Compartment();
 const lineDirs = ViewPlugin.fromClass(class {
+  declare decorations: import('@codemirror/view').DecorationSet;
   constructor(view) { this.decorations = this.build(view); }
   update(u) { if (u.docChanged || u.viewportChanged) this.decorations = this.build(u.view); }
   build(view) {
@@ -689,6 +698,7 @@ const majorityDir = (text) => {
   return fa > en ? 'rtl' : 'ltr';
 };
 const codeLineDirs = ViewPlugin.fromClass(class {
+  declare decorations: import('@codemirror/view').DecorationSet;
   constructor(view) { this.decorations = this.build(view); }
   update(u) { if (u.docChanged || u.viewportChanged) this.decorations = this.build(u.view); }
   build(view) {
