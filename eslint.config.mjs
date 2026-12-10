@@ -75,14 +75,4 @@ export default defineConfig([
       '@typescript-eslint/no-shadow': 'error',
     },
   },
-
-  // Temporary: pull request #7 rewrites the import block of editor.ts. Once it is merged, move the
-  // imports to the top, drop the two unused ones and delete this override.
-  {
-    files: ['renderer/src/editor.ts'],
-    rules: {
-      'import-x/first': 'off',
-      '@typescript-eslint/no-unused-vars': ['error', { ...unusedVars, varsIgnorePattern: '^(_|Transaction$|searchKeymap$)' }],
-    },
-  },
 ]);

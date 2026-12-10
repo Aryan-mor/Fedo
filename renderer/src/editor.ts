@@ -11,6 +11,22 @@ import { GOOGLE_ICON, TRANSLATE_ICON } from './translate.js';
 import { t as tr } from './i18n.js';
 import type { Node as ProseNode } from '@milkdown/kit/prose/model';
 import type { EditorView as ProseView } from '@milkdown/kit/prose/view';
+import { $prose, replaceAll, getHTML } from '@milkdown/kit/utils';
+import {
+  editorViewCtx, parserCtx, serializerCtx,
+  ConfigReady, InitReady, SchemaReady, CommandsReady, KeymapReady, ParserReady, SerializerReady,
+  EditorStateReady, PasteRulesReady, EditorViewReady,
+} from '@milkdown/kit/core';
+import { Plugin, PluginKey, TextSelection } from '@milkdown/kit/prose/state';
+import { Decoration, DecorationSet } from '@milkdown/kit/prose/view';
+import { closeHistory } from '@milkdown/kit/prose/history';
+import { EditorView, keymap, drawSelection, highlightActiveLine, ViewPlugin, Decoration as CMDecoration } from '@codemirror/view';
+import { EditorState, Compartment } from '@codemirror/state';
+import { markdown } from '@codemirror/lang-markdown';
+import { defaultKeymap, history, historyKeymap, indentWithTab, isolateHistory } from '@codemirror/commands';
+import { highlightSelectionMatches } from '@codemirror/search';
+import { syntaxHighlighting, defaultHighlightStyle, HighlightStyle } from '@codemirror/language';
+import { tags as t } from '@lezer/highlight';
 
 // Table cells with no alignment follow their text direction (right for Persian) instead of
 // being forced to "left"; an alignment picked by the user is kept and written to the file.
@@ -35,29 +51,12 @@ const naturalAlign = (schema) => schema.extendSchema((prev) => (ctx) => {
     },
   };
 });
-import { $prose, replaceAll, getHTML } from '@milkdown/kit/utils';
-import {
-  editorViewCtx, parserCtx, serializerCtx,
-  ConfigReady, InitReady, SchemaReady, CommandsReady, KeymapReady, ParserReady, SerializerReady,
-  EditorStateReady, PasteRulesReady, EditorViewReady,
-} from '@milkdown/kit/core';
 
 // Milkdown gives every startup stage 3 seconds and then rejects `create()`. Parsing and drawing a
 // very large document (tens of thousands of blocks) takes longer than that, so the tab never opened.
 // The limit only exists to catch a plugin that never finishes, so a generous one is safe.
 for (const timer of [ConfigReady, InitReady, SchemaReady, CommandsReady, KeymapReady, ParserReady,
   SerializerReady, EditorStateReady, PasteRulesReady, EditorViewReady]) Object.assign(timer, { timeout: 5 * 60 * 1000 });
-import { Plugin, PluginKey, TextSelection } from '@milkdown/kit/prose/state';
-import { Decoration, DecorationSet } from '@milkdown/kit/prose/view';
-import { closeHistory } from '@milkdown/kit/prose/history';
-
-import { EditorView, keymap, drawSelection, highlightActiveLine, ViewPlugin, Decoration as CMDecoration } from '@codemirror/view';
-import { EditorState, Compartment, Transaction } from '@codemirror/state';
-import { markdown } from '@codemirror/lang-markdown';
-import { defaultKeymap, history, historyKeymap, indentWithTab, isolateHistory } from '@codemirror/commands';
-import { searchKeymap, highlightSelectionMatches } from '@codemirror/search';
-import { syntaxHighlighting, defaultHighlightStyle, HighlightStyle } from '@codemirror/language';
-import { tags as t } from '@lezer/highlight';
 
 // Code blocks follow the app theme (colors come from CSS variables, so every theme works)
 const codeTheme = EditorView.theme({
@@ -676,7 +675,6 @@ export function jumpTo(crepe, pos) {
   const dom = view.nodeDOM(pos);
   if (dom && dom.scrollIntoView) dom.scrollIntoView({ block: 'start', behavior: 'smooth' });
 }
-
 
 // ---------- source mode ----------
 export const readOnlyComp = new Compartment();
