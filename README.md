@@ -62,3 +62,16 @@ npm run dist:win   # ساخت نصب‌کننده‌ی ویندوز در پوش�
 - `renderer/src/editor.js`: ادیتور (Milkdown) و تشخیص جهت هر پاراگراف
 - `renderer/src/history.js`: پنل تاریخچه
 - `renderer/src/themes.css`: تم‌ها
+- `renderer/src/theme-catalog.js`، `fonts.js`، `logos.js`: فهرست تم‌ها، فونت‌ها و آیکن‌ها
+- `renderer/src/default-settings.js`: مقدارهای پیش‌فرض تنظیمات
+- `renderer/src/markdown-text.js`، `fuzzy.js`: تابع‌های خالص متن و جستجو
+
+## بررسی کد
+
+```
+npm run lint
+npm run check-types
+npm run build
+```
+
+قوانین کدنویسی در [AGENTS.md](AGENTS.md) است.
