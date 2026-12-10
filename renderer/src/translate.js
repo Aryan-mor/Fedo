@@ -77,7 +77,6 @@ export function openTranslate(opts) {
   if (!text) return;
   const doc0 = view.state.doc;
   const range = { from: opts.from, to: opts.to };
-  const isWord = !/\s/.test(text) && text.length <= 40;
   const st = {
     sl: 'auto',
     tl: settings.trTo && settings.trTo !== 'auto' ? settings.trTo : (PERSIAN.test(text) ? 'en' : 'fa'),
@@ -301,7 +300,7 @@ export function openTranslate(opts) {
 
   // ---- placing: under the selection, else above it ----
   const place = () => {
-    let r = null;
+    let r;
     try {
       const a = view.coordsAtPos(range.from);
       const b = view.coordsAtPos(range.to, -1);

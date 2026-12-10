@@ -50,7 +50,8 @@ export function themePalette(t) {
   // light text on a dark page or dark text on a light one: every foreground moves the same way,
   // away from the page, so a theme with cream text keeps cream text
   let lightText = lum(t.text) >= lum(t.bg);
-  let up = lightText ? '#ffffff' : '#000000', down = lightText ? '#000000' : '#ffffff';
+  let up = lightText ? '#ffffff' : '#000000';
+  const down = lightText ? '#000000' : '#ffffff';
   let fg = ensure(t.text, [t.bg], FG_MIN, up);
   let bg = t.bg;
   if (contrast(fg, bg) < FG_MIN) {
@@ -58,7 +59,7 @@ export function themePalette(t) {
     // would change it too much (a bright yellow or pastel page) the text flips side instead
     const stepped = ensure(t.bg, [fg], FG_MIN, down);
     if (contrast(stepped, t.bg) <= 1.3) bg = stepped;
-    else { lightText = !lightText; [up, down] = [down, up]; }
+    else { lightText = !lightText; up = down; }
     fg = ensure(t.text, [bg], FG_MIN, up);
   }
   const ens = (c, bgs, min) => ensure(c, bgs, min, up);

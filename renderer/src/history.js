@@ -1,6 +1,6 @@
 // Version history panel
 import { diffLines } from 'diff';
-import { el, ICON, fa, faTime, faDay, faDayRel, faClock, modal, toast, relTime } from './ui.js';
+import { el, ICON, fa, faTime, faDay, faDayRel, faClock, modal, toast } from './ui.js';
 import { dirOfText } from './editor.js';
 import { t } from './i18n.js';
 

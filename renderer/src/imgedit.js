@@ -769,7 +769,7 @@ class Editor {
   }
   hover(e) {
     const m = this.mode;
-    let cur = 'default';
+    let cur;
     if (m === 'crop') {
       const h = this.cropHandle(this.screenPt(e));
       cur = !h ? 'default' : h === 'move' ? 'move' : ({ n: 'ns', s: 'ns', e: 'ew', w: 'ew', nw: 'nwse', se: 'nwse', ne: 'nesw', sw: 'nesw' }[h] + '-resize');

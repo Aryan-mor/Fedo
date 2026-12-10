@@ -139,7 +139,7 @@ function islandsOf(node) {
       QUOTE_RE.lastIndex = 0;
       while ((m = QUOTE_RE.exec(child.text))) {
         const inner = m[1];
-        if (/[\u0600-\u06FF]/.test(inner) || !/^[\s(\[]*[A-Za-z0-9]/.test(inner)) continue;
+        if (/[\u0600-\u06FF]/.test(inner) || !/^[\s([]*[A-Za-z0-9]/.test(inner)) continue;
         const a = offset + m.index + 1, b = a + inner.length;
         if (!out.some(([x, y]) => x < b && a < y)) out.push([a, b]);
       }

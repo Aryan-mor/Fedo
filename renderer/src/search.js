@@ -245,6 +245,7 @@ export function cmEngine(view) {
 const PERSIAN_ONLY = /[پچژگیک]/; // پ چ ژ گ ی ک: the block is Persian, not Arabic
 const RTL = /[֐-ࣿיִ-﷿ﹰ-﻿]/;
 const FA_DIGITS = '۰۱۲۳۴۵۶۷۸۹';
+// eslint-disable-next-line no-misleading-character-class -- the combining marks are matched on their own
 const ARABIC_ONLY = /[\u0629\u0649\u0625\u0623\u064B-\u0650]/; // ة ى إ أ and Arabic vowel marks
 // Persian if it has letters only Persian uses, or is right-to-left without Arabic-only letters
 const isPersian = (t) => PERSIAN_ONLY.test(t) || (RTL.test(t) && !ARABIC_ONLY.test(t) && !/[\u064A\u0643]/.test(t));

@@ -100,7 +100,7 @@ const openMenus = [];
 // "Menu aim": if a submenu is open and the pointer is heading toward it, wait before switching,
 // so crossing another item on the way (e.g. «جدول» on the way to the «پاراگراف» submenu) does nothing.
 let aimTimer = null;
-let lastPts = [];
+const lastPts = [];
 document.addEventListener('mousemove', (e) => { lastPts.push([e.clientX, e.clientY, performance.now()]); if (lastPts.length > 8) lastPts.shift(); }, true);
 function headingToSub(level) {
   const sub = openMenus[level + 1];

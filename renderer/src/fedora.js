@@ -6,6 +6,20 @@
 // - questions get an answer card (copy, insert below, follow-up questions) instead of a diff
 // - an untitled tab with enough text gets name suggestions, offered when it is renamed
 import { diffArrays } from 'diff';
+import { Plugin, PluginKey } from '@milkdown/kit/prose/state';
+import { Decoration, DecorationSet } from '@milkdown/kit/prose/view';
+import { $prose } from '@milkdown/kit/utils';
+import { closeHistory } from '@milkdown/kit/prose/history';
+import { Slice } from '@milkdown/kit/prose/model';
+import { el, ICON, modal, fa, relTime } from './ui.js';
+import { getView, markdownOf, markdownOfNode, markdownOfDoc, parseMarkdown, dirOfText, setMarkdown } from './editor.js';
+import { LANGS } from './translate.js';
+import { t as tr, getLang, langDir, langLocale } from './i18n.js';
+import GEMINI_LOGO from './ai-logos/gemini-color.svg?raw';
+import CLAUDE_LOGO from './ai-logos/claude-color.svg?raw';
+import OPENAI_LOGO from './ai-logos/openai.svg?raw';
+import FEDORA_FACE from './chars/fedora-face.webp?url';
+import FEDORA_FULL from './chars/fedora-full.webp?url';
 
 /** word diff that works for Persian too (the library's word rule only knows Latin letters):
  *  words and the spaces between them are compared as whole tokens */
@@ -28,20 +42,6 @@ function wordDiff(a, b) {
   // a removed word directly followed by its replacement reads better with the shared space outside
   return out;
 }
-import { Plugin, PluginKey } from '@milkdown/kit/prose/state';
-import { Decoration, DecorationSet } from '@milkdown/kit/prose/view';
-import { $prose } from '@milkdown/kit/utils';
-import { closeHistory } from '@milkdown/kit/prose/history';
-import { Slice } from '@milkdown/kit/prose/model';
-import { el, ICON, modal, fa, relTime } from './ui.js';
-import { getView, markdownOf, markdownOfNode, markdownOfDoc, parseMarkdown, dirOfText, setMarkdown } from './editor.js';
-import { LANGS } from './translate.js';
-import { t as tr, getLang, langDir, langLocale } from './i18n.js';
-import GEMINI_LOGO from './ai-logos/gemini-color.svg?raw';
-import CLAUDE_LOGO from './ai-logos/claude-color.svg?raw';
-import OPENAI_LOGO from './ai-logos/openai.svg?raw';
-import FEDORA_FACE from './chars/fedora-face.webp?url';
-import FEDORA_FULL from './chars/fedora-full.webp?url';
 // characters from games, films and series (2B, 9S, Motoko): bundled with the app, the folder is in the repository
 const PERSONAL = import.meta.glob('./chars/personal/*.webp', { eager: true, query: '?url', import: 'default' });
 
@@ -190,7 +190,6 @@ function openCharSettings() {
   C.openSettings('ai');
   setTimeout(() => { const w = document.querySelector('.fd-set'); if (w && w._show && wantSub) w._show('id'); wantSub = null; }, 30);
 }
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 // ---------- service config ----------
 const OPENAI_URL = 'https://api.openai.com/v1';
@@ -364,7 +363,7 @@ function replaceRange(t, r, md, tr0) {
   const doc = parseMarkdown(t.crepe, md);
   const tr = tr0 || state.tr;
   const P = state.schema.nodes.paragraph;
-  let from = r.from;
+  const from = r.from;
   let to;
   if (r.inline && doc.childCount === 1 && doc.firstChild.type === P) {
     tr.replaceWith(r.from, r.to, doc.firstChild.content);
@@ -1475,7 +1474,6 @@ function modelPicker({ label, value, list, none, onPick }) {
 // ---------- settings section ----------
 export function settingsSection(h) {
   const { row, group, label, sw, seg } = h;
-  const st = set();
   const wrap = el('div', { class: 'fd-set' });
   let sub = 'conn';
   const tabs = el('div', { class: 'fd-subtabs', role: 'tablist', 'aria-label': tr('settings.ai.tabsLabel') });
@@ -2083,7 +2081,7 @@ function floatBox(t) {
   t.pane.append(f); // always the last child, so it sticks to the bottom of the view
   return f.firstChild;
 }
-let reviewRun = new WeakMap(); // tab -> { bar, cmd, hist, accepted, total, busy, cancel, paint }
+const reviewRun = new WeakMap(); // tab -> { bar, cmd, hist, accepted, total, busy, cancel, paint }
 function reviewBar(t, rv) {
   const bar = el('div', { class: 'fd-review', dir: langDir(), role: 'toolbar', 'aria-label': tr('ai.review.barLabel', { name: aiName() }) });
   floatBox(t).append(bar);
@@ -2612,7 +2610,7 @@ function skillFromMd(md, fileName) {
 
 // ---------- settings: prompts & skills ----------
 function promptsPane(pane, h) {
-  const { row, group, label, sw, seg } = h;
+  const { row, group, label, sw } = h;
   const back = () => pane.replaceChildren(...promptsPane(pane, h));
   const list = () => {
     const ps = prompts();
@@ -2693,7 +2691,7 @@ function instrBox(text) {
 }
 
 function promptForm(pane, h, orig) {
-  const { row, group, label, sw, seg } = h;
+  const { row, group, sw, seg } = h;
   const p = orig ? JSON.parse(JSON.stringify(orig)) : { id: newId(), name: '', desc: '', icon: 'spark', output: 'replace', inBar: false, on: true, text: '', examples: [], files: [] };
   const back = () => pane.replaceChildren(...promptsPane(pane, h));
   const again = () => { p.text = ib.read(); p.name = nameIn.value.trim(); p.desc = descIn.value.trim(); pane.replaceChildren(...promptForm(pane, h, p)); };
@@ -2802,7 +2800,6 @@ function exampleForm(pane, h, p, i) {
 }
 
 function importView(pane, h, p) {
-  const { label } = h;
   const back = () => pane.replaceChildren(...promptsPane(pane, h));
   const outKey = (OUTPUTS.find((o) => o[0] === p.output) || OUTPUTS[0])[1];
   const chips = [tr('ai.import.outputChip', { output: tr(outKey) }),
