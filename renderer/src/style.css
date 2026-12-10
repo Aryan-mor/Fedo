@@ -103,6 +103,12 @@ html[dir='ltr'] .source .cm-panels { direction: ltr; }
 
 /* safe mode */
 .pane.locked .milkdown .ProseMirror { caret-color: transparent; }
+/* the key that jumps to this heading: same quiet chip as shortcut keys */
+.nv-hkey {
+  display: inline-grid; place-items: center; box-sizing: border-box; min-width: 20px; height: 20px;
+  margin-inline-end: 8px; padding: 0 5px; border-radius: 6px; background: var(--ctl); color: var(--muted);
+  font: 600 12px/1 var(--font-ui); vertical-align: middle; user-select: none; pointer-events: none; white-space: nowrap;
+}
 
 /* horizontal rule: equal room above and below, so it doesn't look attached to the text above */
 .milkdown .ProseMirror hr { margin: 1.6em 0 !important; }

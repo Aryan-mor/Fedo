@@ -749,6 +749,8 @@ export default {
   'keys.nextTab': 'Next tab',
   'keys.openLink': 'Open link in document',
   'keys.renameTab': 'Rename tab',
+  'keys.safeHeading': 'Go to heading in safe mode',
+  'keys.safeHeadingStep': 'Previous or next heading',
   'keys.slashMenu': 'Insert block (slash menu)',
   'keys.translateSel': 'Translate selection',
 

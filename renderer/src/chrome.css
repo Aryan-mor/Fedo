@@ -162,6 +162,15 @@ html[dir='ltr'] #statusbar { flex-direction: row-reverse; }
 .outline-item.par { color: var(--fg); }
 /* the active row gets darker and a hairline stroke, never a heavier weight: bold text is wider and would re-wrap the line */
 .outline-item.on { color: var(--fg); -webkit-text-stroke: 0.4px currentColor; }
+/* the number key that jumps here, same chip as the shortcut keys */
+.outline-item.has-key { display: flex; align-items: flex-start; gap: 6px; -webkit-line-clamp: unset; }
+.outline-item.has-key > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; min-width: 0; }
+.ol-key {
+  flex: none; margin-top: 0.32em; box-sizing: border-box; min-width: 18px; height: 18px; padding: 0 4px;
+  display: grid; place-items: center; border-radius: 6px; background: var(--ctl); color: var(--muted);
+  font: 600 11px/1 var(--font-ui); -webkit-text-stroke: 0; user-select: none;
+}
+.outline-item.on .ol-key { background: var(--sel); color: var(--accent); }
 .outline-item.k-sub.on::before { background: var(--accent); transform: scaleX(1.25); }
 @media (prefers-reduced-motion: reduce) { .ol-fill, .ol-mark, .outline-item, .outline-item::before { transition: none !important; } }
 .ol-empty { display: flex; flex-direction: column; gap: 4px; margin: auto 0; }
