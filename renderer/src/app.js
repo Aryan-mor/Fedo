@@ -25,7 +25,7 @@ const LOGOS = Object.entries(import.meta.glob('../logos/*.png', { eager: true, q
 import { buildRegex, pmEngine, cmEngine, pmCollectEdits, pmApplyEdits, PRESETS } from './search.js';
 import { readOnlyComp } from './editor.js';
 import { EditorState as CMState } from '@codemirror/state';
-import { exportDocument } from './export.js';
+import { exportDocument, EXPORT_THEMES } from './export.js';
 import { t as tr, setLang, getLang, langDir, langLocale, UI_LANGS } from './i18n.js';
 import { el, ICON, showMenu, closeMenu, modal, toast, saveToast, kbd, fa, basename, dirname, relTime, plusValMinus, rtlFirst } from './ui.js';
 
@@ -1973,13 +1973,26 @@ async function makeZip(t, zipPath, withPdf) {
   if (withPdf) {
     const tmp = zipPath + '.fedo-tmp.pdf';
     try {
-      await exportDocument({ kind: 'pdf', layout: settings.pdfLayout || 'continuous', html: getEditorHTML(t.crepe), title: name, baseDir: tabDir(t), align: tabAlign(t), docPath: t.path, directPath: tmp });
+      await exportDocument({ kind: 'pdf', layout: settings.pdfLayout || 'continuous', html: getEditorHTML(t.crepe), title: name, baseDir: tabDir(t), align: tabAlign(t), docPath: t.path, directPath: tmp, theme: exportTheme() });
       entries.push({ name: name + '.pdf', path: tmp, remove: true });
     } catch { /* the zip still goes out without the PDF */ }
   }
   const r = await api.makeZip(zipPath, entries);
   if (!r || !r.ok) throw new Error((r && r.error) || 'zip');
   return zipPath;
+}
+/** export colours for HTML / PDF: white sheet (default), the app's current theme, or Fedo's dark */
+const exportTheme = () => (EXPORT_THEMES.includes(settings.exportTheme) ? settings.exportTheme : 'light');
+function exportThemeSeg(state, onPick) {
+  const seg = el('div', { class: 'sg sv-theme' });
+  const sw = { light: '#ffffff', fedo: 'var(--bg)', dark: '#1e1f22' };
+  for (const v of EXPORT_THEMES) {
+    seg.append(el('button', { type: 'button', 'data-v': v, title: tr('export.theme.' + v + 'Tip'), onclick: () => { state.v = v; paint(); onPick && onPick(v); } },
+      el('span', { class: 'sv-sw', style: `background:${sw[v]}`, 'aria-hidden': 'true' }), tr('export.theme.' + v)));
+  }
+  const paint = () => seg.querySelectorAll('button').forEach((b) => { const on = b.dataset.v === state.v; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+  paint();
+  return seg;
 }
 /** a small white file sheet outlined in the format's colour, with the format written on it */
 const fileGlyph = (f) => el('span', { class: 'fg', 'aria-hidden': 'true' },
@@ -2112,10 +2125,12 @@ function saveModal(t, as) {
       pdfSeg.append(el('button', { 'data-v': v, title: tip, onclick: () => { layout.v = v; paint(); } }, l));
     }
     const pdfRow = el('div', { class: 'sv-pdf' }, el('span', {}, tr('save.pdfLayout')), pdfSeg);
+    const theme = { v: exportTheme() };
+    const themeRow = el('div', { class: 'sv-pdf' }, el('span', {}, tr('export.theme')), exportThemeSeg(theme));
     // what goes into the zip: the text, images/ (count and size), an optional PDF; pictures not found are named
     const zip = { pdf: !!settings.zipPdf };
     const zipCk = el('button', { class: 'sv-ck' + (zip.pdf ? ' on' : ''), role: 'checkbox', 'aria-checked': String(zip.pdf), html: ICON.check,
-      onclick: () => { zip.pdf = !zip.pdf; zipCk.classList.toggle('on', zip.pdf); zipCk.setAttribute('aria-checked', String(zip.pdf)); } });
+      onclick: () => { zip.pdf = !zip.pdf; zipCk.classList.toggle('on', zip.pdf); zipCk.setAttribute('aria-checked', String(zip.pdf)); paint(); } });
     const zipMd = el('span', { dir: 'ltr' });
     const zipImgs = el('small', {});
     const zipWarn = el('div', { class: 'sv-warn', role: 'status', hidden: true });
@@ -2147,6 +2162,7 @@ function saveModal(t, as) {
       stampBtn.classList.toggle('on', stamp); stampBtn.setAttribute('aria-pressed', String(stamp));
       fmts.querySelectorAll('.sv-fmt').forEach((b) => { const on = picked.has(b.dataset.ext); b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); });
       pdfRow.hidden = !picked.has('pdf');
+      themeRow.hidden = !picked.has('pdf') && !picked.has('html') && !(picked.has('zip') && zip.pdf);
       zipBox.hidden = !picked.has('zip');
       zipMd.textContent = (fullName() || tr('save.fileNamePlaceholder')) + '.md';
       pdfSeg.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === layout.v));
@@ -2169,6 +2185,7 @@ function saveModal(t, as) {
       const list = order();
       const docKind = list.find((x) => SAVE_KINDS.has(x)) || null;
       if (picked.has('pdf')) updateSettings({ pdfLayout: layout.v });
+      if (!themeRow.hidden && settings.exportTheme !== theme.v) updateSettings({ exportTheme: theme.v });
       if (picked.has('zip') && !!settings.zipPdf !== zip.pdf) updateSettings({ zipPdf: zip.pdf });
       done({
         path: docKind ? at(docKind) : null, ext: docKind, folder,
@@ -2189,7 +2206,7 @@ function saveModal(t, as) {
         el('h3', {}, as ? tr('menu.file.saveAs') : tr('save.docTitle')),
         el('div', { class: 'sv-block' }, lbl(tr('save.fileName')), nameBox, chips),
         el('div', { class: 'sv-block' }, lbl(tr('save.folder'), el('button', { class: 'sv-link', title: tr('save.nativeDialogTip'), onclick: () => done({ native: true }) }, tr('save.nativeDialog'))), folderRow),
-        el('div', { class: 'sv-block' }, lbl(tr('save.format'), el('span', { class: 'sv-hint' }, imgs.length ? tr('save.zip.hint', { n: fa(imgs.length) }) : tr('save.multiFormatHint'))), fmts, pdfRow, zipBox, outs)),
+        el('div', { class: 'sv-block' }, lbl(tr('save.format'), el('span', { class: 'sv-hint' }, imgs.length ? tr('save.zip.hint', { n: fa(imgs.length) }) : tr('save.multiFormatHint'))), fmts, themeRow, pdfRow, zipBox, outs)),
       el('div', { class: 'row' }, summary, el('button', { class: 'btn', onclick: () => done(null) }, tr('common.cancel')), okBtn));
     const ov = el('div', { class: 'overlay' }, box);
     ov.addEventListener('mousedown', (e) => { if (e.target === ov) done(null); });
@@ -2269,7 +2286,7 @@ async function exportTo(t, list) {
   for (const { kind, path: p, pdf } of list) {
     try {
       if (kind === 'zip') { made.push(await makeZip(t, p, pdf)); continue; }
-      const out = await exportDocument({ kind, layout: settings.pdfLayout || 'continuous', html: getEditorHTML(t.crepe), title: basename(p).replace(/\.[^.]+$/, ''), baseDir: tabDir(t), align: tabAlign(t), docPath: p, directPath: p });
+      const out = await exportDocument({ kind, layout: settings.pdfLayout || 'continuous', html: getEditorHTML(t.crepe), title: basename(p).replace(/\.[^.]+$/, ''), baseDir: tabDir(t), align: tabAlign(t), docPath: p, directPath: p, theme: exportTheme() });
       if (out) made.push(out);
     } catch (e) { toast(tr('toast.exportKindFailed', { kind: kind.toUpperCase(), err: e.message || e }), 6000, null, 'err'); }
   }

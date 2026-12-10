@@ -35,11 +35,56 @@ async function fontFaces() {
   return out.join('\n');
 }
 
-function themeVars() {
-  const cs = getComputedStyle(document.documentElement);
-  const names = ['--bg', '--fg', '--muted', '--border', '--panel', '--code-bg', '--quote', '--link', '--accent', '--font-text', '--font-head', '--font-code', '--text-size', '--line-height', '--page-width'];
-  return names.map((n) => `${n}: ${cs.getPropertyValue(n).trim()};`).join(' ');
+/**
+ * Export colours. «light» (the default) is a plain white sheet with standard dark text, whatever theme the
+ * app is in; «dark» is Fedo's own dark palette; «fedo» copies the theme the app shows right now.
+ * Fonts, text size, line height and page width always come from the app.
+ */
+const PALETTES = {
+  light: { '--bg': '#ffffff', '--fg': '#1d1d1f', '--muted': '#5f5f68', '--border': '#e6e6ea', '--panel': '#f4f4f7', '--code-bg': '#f3f4f6', '--quote': '#d0d7de', '--link': '#0066dd', '--accent': '#0066dd' },
+  dark: { '--bg': '#1e1f22', '--fg': '#dcdde1', '--muted': '#8b8f98', '--border': '#33353a', '--panel': '#252629', '--code-bg': '#2a2b2f', '--quote': '#4a4d55', '--link': '#79b8ff', '--accent': '#6ea8fe' },
+};
+const COLOR_VARS = ['--bg', '--fg', '--muted', '--border', '--panel', '--code-bg', '--quote', '--link', '--accent'];
+const LAYOUT_VARS = ['--font-text', '--font-head', '--font-code', '--text-size', '--line-height', '--page-width'];
+export const EXPORT_THEMES = ['light', 'fedo', 'dark'];
+/** is the sheet dark? (decides the mermaid theme and the dark twins of the text-colour palette) */
+function isDarkSheet(theme) {
+  if (theme === 'dark') return true;
+  if (theme !== 'fedo') return false;
+  const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
+  const c = document.createElement('canvas').getContext('2d');
+  c.fillStyle = '#fff'; c.fillStyle = bg || '#fff';
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(c.fillStyle);
+  if (!m) return false;
+  const [r, g, b] = m.slice(1).map((x) => parseInt(x, 16));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b < 128;
 }
+function themeVars(theme) {
+  const cs = getComputedStyle(document.documentElement);
+  const pal = PALETTES[theme];
+  const colors = COLOR_VARS.map((n) => `${n}: ${pal ? pal[n] : cs.getPropertyValue(n).trim()};`);
+  const rest = LAYOUT_VARS.map((n) => `${n}: ${cs.getPropertyValue(n).trim()};`);
+  return [...colors, ...rest, `color-scheme: ${isDarkSheet(theme) ? 'dark' : 'light'};`].join(' ');
+}
+/** on a dark sheet each text-colour palette entry uses its dark twin, as the editor shows it */
+const DARK_TWINS_CSS = `
+.nv-color.has-bg { color: #1d1d1f; }
+.nv-color.has-bg:is([data-bg="#FFF3B0" i], [data-bg="#FFE6CC" i], [data-bg="#D6F5DF" i], [data-bg="#DCEBFF" i], [data-bg="#FDE1EC" i], [data-bg="#ECECF0" i]) { color: inherit; }
+.nv-color[data-bg="#FFF3B0" i] { background-color: #5C4B12 !important; }
+.nv-color[data-bg="#FFE6CC" i] { background-color: #5E3A17 !important; }
+.nv-color[data-bg="#D6F5DF" i] { background-color: #1E4A2E !important; }
+.nv-color[data-bg="#DCEBFF" i] { background-color: #1B3A63 !important; }
+.nv-color[data-bg="#FDE1EC" i] { background-color: #5A2440 !important; }
+.nv-color[data-bg="#ECECF0" i] { background-color: #3A3A42 !important; }
+.nv-color[data-c="#D93A3A" i] { color: #FF7B72 !important; }
+.nv-color[data-c="#D9730D" i] { color: #FFA657 !important; }
+.nv-color[data-c="#B7791F" i] { color: #D9A55B !important; }
+.nv-color[data-c="#2F9E5A" i] { color: #56D37E !important; }
+.nv-color[data-c="#2F6FDD" i] { color: #6CB0FF !important; }
+.nv-color[data-c="#8E5BD9" i] { color: #C39BFF !important; }
+.nv-color[data-c="#D6407F" i] { color: #FF7EB6 !important; }
+.nv-color[data-c="#6E6E78" i] { color: #A3A3AE !important; }
+`;
 
 const BASE_CSS = `
 * { box-sizing: border-box; }
@@ -71,19 +116,21 @@ li[data-checked='true']::before { content: '☑'; }
 .mermaid svg foreignObject { overflow: visible; }
 .mermaid svg :is(p, span, div) { line-height: 1.5; margin: 0; }
 .mermaid svg foreignObject p { unicode-bidi: plaintext; }
-@media print { body { background: #fff; } article { padding: 0; } html.continuous article { padding: 40px 48px; max-width: none; } html.continuous body { margin: 0; } }
+html { background: var(--bg); }
+@page { margin: 0; }
+@media print { article { max-width: none; padding: 18mm 16mm; -webkit-box-decoration-break: clone; box-decoration-break: clone; } html.continuous article { padding: 40px 48px; } html.continuous body { margin: 0; } }
 html.continuous article { max-width: none; padding: 40px 48px; }
 html.continuous { overflow: hidden; }
 `;
 
-async function renderMermaidBlocks(doc) {
+async function renderMermaidBlocks(doc, dark) {
   const blocks = [...doc.querySelectorAll('pre[data-language="mermaid"], pre code.language-mermaid')].map((n) => n.closest('pre'));
   if (!blocks.length) return;
   let i = 0;
   for (const pre of blocks) {
     try {
       // same font, theme and sizing as the editor preview
-      const { svg } = await mermaidSVG('nv-exp-' + ++i, pre.textContent);
+      const { svg } = await mermaidSVG('nv-exp-' + ++i, pre.textContent, dark);
       const div = doc.createElement('div');
       div.className = 'mermaid';
       div.innerHTML = svg;
@@ -116,7 +163,9 @@ p, h1, h2, h3, h4, h5, h6, li, td, th, figcaption { text-align: ${side === 'rtl'
 pre.nv-text { text-align: ${side === 'rtl' ? 'right' : 'left'}; }
 pre.nv-text code { unicode-bidi: plaintext; }
 `;
-export async function exportDocument({ kind, layout, html, title, baseDir, align = 'auto', docPath, directPath }) {
+export async function exportDocument({ kind, layout, html, title, baseDir, align = 'auto', docPath, directPath, theme = 'light' }) {
+  if (!EXPORT_THEMES.includes(theme)) theme = 'light';
+  const dark = isDarkSheet(theme);
   const force = align === 'rtl' || align === 'ltr' ? align : null;
   const doc = new DOMParser().parseFromString(`<article>${html}</article>`, 'text/html');
   doc.querySelectorAll(AUTO).forEach((n) => {
@@ -138,7 +187,7 @@ export async function exportDocument({ kind, layout, html, title, baseDir, align
     if (kind === 'pdf') n.classList.add('nv-wrap');
   });
   renderMath(doc);
-  await renderMermaidBlocks(doc);
+  await renderMermaidBlocks(doc, dark);
   const fonts = await fontFaces();
   const plainText = doc.body.textContent || '';
   const docLang = /[A-Za-z]/.test(plainText) && !/[\u0600-\u06FF]/.test(plainText) ? 'en' : 'fa';
@@ -150,7 +199,7 @@ export async function exportDocument({ kind, layout, html, title, baseDir, align
 <title>${title.replace(/</g, '&lt;')}</title>
 <style>${fonts}</style>
 <style>${katexCSS.replace(/url\([^)]*\)\s*format\(["']?(woff|truetype)["']?\),?/g, '')}</style>
-<style>:root { ${themeVars()} } ${BASE_CSS}${force ? FORCED_CSS(force) : ''}</style>
+<style>:root { ${themeVars(theme)} } ${BASE_CSS}${dark ? DARK_TWINS_CSS : ''}${force ? FORCED_CSS(force) : ''}</style>
 </head>
 <body>${doc.body.innerHTML}</body>
 </html>`;

@@ -364,13 +364,13 @@ export function setMermaidDark(d) {
   mermaidDark = d;
 }
 /** render one diagram with the current theme and document font; resolves to { svg } (also used by export) */
-export async function mermaidSVG(id, content) {
+export async function mermaidSVG(id, content, dark = mermaidDark) {
   if (!mermaidP) mermaidP = import('mermaid').then((m) => m.default);
   const m = await mermaidP;
   const font = getComputedStyle(document.documentElement).getPropertyValue('--font-text').trim() || "'Vazirmatn', 'Segoe UI', sans-serif";
   await document.fonts.load(`${MMD_SIZE}px ${font}`, 'آب ab').catch(() => {});
   m.initialize({
-    startOnLoad: false, theme: mermaidDark ? 'dark' : 'default', securityLevel: 'strict',
+    startOnLoad: false, theme: dark ? 'dark' : 'default', securityLevel: 'strict',
     fontFamily: font, themeVariables: { fontFamily: font, fontSize: MMD_SIZE + 'px' },
   });
   return m.render(id, content);

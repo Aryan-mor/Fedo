@@ -790,6 +790,13 @@ export default {
   'menu.view.spellcheck': 'غلط‌یابی املایی',
 
   // ---------- PDF & Popovers ----------
+  'export.theme': 'رنگ خروجی',
+  'export.theme.light': 'سفید',
+  'export.theme.fedo': 'تم فعلی فدو',
+  'export.theme.dark': 'تیره',
+  'export.theme.lightTip': 'پس‌زمینه‌ی سفید و متن تیره‌ی استاندارد؛ مناسب چاپ و اشتراک',
+  'export.theme.fedoTip': 'همان رنگ‌هایی که الان در فدو می‌بینید',
+  'export.theme.darkTip': 'پس‌زمینه‌ی تیره با متن روشن',
   'pdf.continuous': 'پیوسته (یک صفحه)',
   'pdf.continuousDesc': 'بدون شکست صفحه، مناسب خواندن روی گوشی و لپ‌تاپ',
   'pdf.continuousTip': 'کل سند در یک صفحه‌ی بلند بدون برش وسط پاراگراف‌ها',

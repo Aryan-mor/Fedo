@@ -1907,3 +1907,7 @@ body.ai-noname #btn-fedora:has(.fd-face) { padding: 0 3px; }
 .sv-warn[hidden] { display: none; }
 .sv-warn .ic { display: grid; flex: none; }
 .sv-warn svg { width: 16px; height: 16px; }
+
+/* export colours in the save window: a small swatch before each option */
+.sv-theme button { display: inline-flex; align-items: center; gap: 6px; padding-inline: 10px 12px; }
+.sv-sw { width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 22%, transparent); flex: none; }

@@ -893,7 +893,8 @@ ipcMain.handle('export:pdf', async (e, html, suggested, baseDir, layout, directP
     await pw.loadFile(tmp);
     await pw.webContents.executeJavaScript('document.fonts.ready.then(() => true)');
     await new Promise((res) => setTimeout(res, 300));
-    let opts = { printBackground: true, pageSize: 'A4', margins: { marginType: 'default' } };
+    // the page's own padding (repeated on every page) is the margin, so a coloured sheet reaches the paper's edges
+    let opts = { printBackground: true, pageSize: 'A4', margins: { marginType: 'none' } };
     if (layout === 'continuous') {
       // one long page: A4 wide, as tall as the content (PDF pages can't exceed 200 inches)
       await pw.webContents.executeJavaScript("document.documentElement.classList.add('continuous')");

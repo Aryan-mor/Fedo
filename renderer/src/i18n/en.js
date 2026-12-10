@@ -790,6 +790,13 @@ export default {
   'menu.view.spellcheck': 'Spell check (English only)',
 
   // ---------- PDF & Popovers ----------
+  'export.theme': 'Export colors',
+  'export.theme.light': 'White',
+  'export.theme.fedo': 'Current Fedo theme',
+  'export.theme.dark': 'Dark',
+  'export.theme.lightTip': 'White background with standard dark text; best for printing and sharing',
+  'export.theme.fedoTip': 'The same colors Fedo shows right now',
+  'export.theme.darkTip': 'Dark background with light text',
   'pdf.continuous': 'Continuous (single page)',
   'pdf.continuousDesc': 'No page breaks; great for screens and mobile',
   'pdf.continuousTip': 'Entire document in one tall page without mid-paragraph splits',
