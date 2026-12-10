@@ -1,0 +1,23 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "strict": false,
+    "noUncheckedIndexedAccess": false,
+    "noImplicitReturns": false,
+    "types": [
+      "node",
+      "vite/client"
+    ]
+  },
+  "files": [
+    "renderer/src/globals.d.ts",
+    "renderer/src/contrast.js",
+    "renderer/src/fonts.js",
+    "renderer/src/i18n.js",
+    "renderer/src/theme-catalog.js",
+    "renderer/src/typing.js",
+    "electron/ai.js",
+    "electron/preload.js",
+    "electron/updater.js"
+  ]
+}
