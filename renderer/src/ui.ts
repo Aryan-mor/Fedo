@@ -399,6 +399,7 @@ export function toast(msg: string, ms: number | string = 2200, action: ToastActi
   document.body.append(t);
   clearTimeout(toastT);
   toastT = setTimeout(() => t.remove(), ms);
+  return t;
 }
 
 /**
