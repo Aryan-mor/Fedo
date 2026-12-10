@@ -23,7 +23,7 @@ export const MORE_THEMES = MT_THEMES_RAW.map((row) => {
     get sub() { return P().muted; }, get subAlt() { return P().panel; }, get text() { return P().fg; }, get error() { return P().danger; },
   };
 });
-/** the app's colour variables from a theme's Monkeytype colours, every pair checked for contrast (contrast.js) */
+/** the app's colour variables from a theme's Monkeytype colours, every pair checked for contrast (contrast.ts) */
 export function moreThemeCss(t: { pal: ReturnType<typeof themePalette> }): string {
   const p = t.pal;
   const hl = Object.entries(p.hl).map(([k, c]) => `--hl-${k}: ${c};`).join(' ');

@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Rules for people and AI agents working on Fedo. Electron + Vite, plain JavaScript, npm.
+Rules for people and AI agents working on Fedo. Electron + Vite, npm. The renderer is TypeScript; `electron/` is JavaScript.
 
 ## Before you finish
 
@@ -9,13 +9,13 @@ them pass. The repo has no tests, so also try what you changed in the app (`npm 
 
 ## Structure
 
-- One file, one job. `app.js` is already too big: new features go in their own module, and when you
-  change a self-contained part of `app.js`, consider moving it out first (in a separate commit).
+- One file, one job. `app.ts` is already too big: new features go in their own module, and when you
+  change a self-contained part of `app.ts`, consider moving it out first (in a separate commit).
 - Pure logic (text, matching, colours) lives apart from the DOM and from app state.
-- Constants and lists with meaning get a name and one home (`default-settings.js`, `theme-catalog.js`).
+- Constants and lists with meaning get a name and one home (`default-settings.ts`, `theme-catalog.ts`).
 - Search before you write a helper. The second use of the same code becomes one named function.
 - The page talks to Electron only through `window.api`: a new method goes in `preload.js`, its handler
-  in `electron/`, and a stand-in in `shim.js`.
+  in `electron/`, its type in `globals.d.ts`, and a stand-in in `shim.ts` if the browser run needs it.
 
 ## Code
 
@@ -26,11 +26,19 @@ them pass. The repo has no tests, so also try what you changed in the app (`npm 
 
 ## Types
 
-JavaScript checked by TypeScript through JSDoc.
+New renderer code is TypeScript. Import specifiers end in `.js` (`./ui.js` is `ui.ts`).
 
-- `tsconfig.json` (strict): new pure modules go here.
-- `tsconfig.loose.json`: files that pass without strict mode.
-- Everything else is not checked yet. When a file becomes clean, add it to a list; never remove one.
+- `tsconfig.json` checks every renderer module, without strict mode yet.
+- `tsconfig.strict.json` lists the strict files, which also get the type-aware lint rules. New pure
+  modules go there. When a file becomes clean, add it; never remove one.
+- `tsconfig.electron.json` checks the main-process helpers as JavaScript. `electron/main.js` is not
+  checked yet.
+- No `any`, `@ts-ignore` or `!`. Narrow with a check or a small guard (see `dom.ts`) instead of `as`.
+- Ids are branded types in `ids.ts`: create them with its `new…Id()` functions or `XId.parse()`, and
+  never pass one kind where another is expected. A new kind of id gets its own brand there.
+- Shapes used by more than one module live in `types.ts`, `fedora-types.ts` or `imgedit-types.ts`.
+- Do not give a local variable the name of an imported function (`t`, `tr`): it once broke the
+  assistant's Accept button.
 
 ## Git
 

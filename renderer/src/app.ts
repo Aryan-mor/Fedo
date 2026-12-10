@@ -1538,7 +1538,7 @@ function applyLastColor(t) {
 }
 
 // ---------- built-in extension: image editor ----------
-// The editor itself (imgedit.js and its CSS) is loaded the first time it opens.
+// The editor itself (imgedit.ts and its CSS) is loaded the first time it opens.
 let imgEditMod = null;
 const loadImgEditor = () => (imgEditMod ||= import('./imgedit.js'));
 /** the image node behind a rendered image, its position, and what can be done with it */
