@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "types": ["node"]
+  },
+  "include": [],
+  "files": ["electron/ai.js", "electron/preload.js", "electron/updater.js"]
+}

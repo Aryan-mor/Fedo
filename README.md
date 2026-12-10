@@ -58,7 +58,21 @@ npm run dist:win   # ساخت نصب‌کننده‌ی ویندوز در پوش�
 ## ساختار کد
 
 - `electron/main.js`: پنجره، تک‌نمونه بودن برنامه (فایل جدید در تب)، فایل‌ها، تاریخچه، خروجی PDF
-- `renderer/src/app.js`: تب‌ها، نوار کناری، تنظیمات، میان‌برها
-- `renderer/src/editor.js`: ادیتور (Milkdown) و تشخیص جهت هر پاراگراف
-- `renderer/src/history.js`: پنل تاریخچه
+- `renderer/src/app.ts`: تب‌ها، نوار کناری، تنظیمات، میان‌برها
+- `renderer/src/editor.ts`: ادیتور (Milkdown) و تشخیص جهت هر پاراگراف
+- `renderer/src/history.ts`: پنل تاریخچه
 - `renderer/src/themes.css`: تم‌ها
+- `renderer/src/theme-catalog.ts`، `fonts.ts`، `logos.ts`: فهرست تم‌ها، فونت‌ها و آیکن‌ها
+- `renderer/src/default-settings.ts`: مقدارهای پیش‌فرض تنظیمات
+- `renderer/src/markdown-text.ts`، `fuzzy.ts`: تابع‌های خالص متن و جستجو
+- `renderer/src/ids.ts`، `types.ts`: نوع شناسه‌ها و داده‌های مشترک
+
+## بررسی کد
+
+```
+npm run lint
+npm run check-types
+npm run build
+```
+
+قوانین کدنویسی در [AGENTS.md](AGENTS.md) است.

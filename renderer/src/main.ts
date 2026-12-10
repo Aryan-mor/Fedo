@@ -35,7 +35,7 @@ for (const [url, weight] of [[vazAr400, '400'], [vazAr700, '700']]) {
 
 // Separate Persian and English fonts: the document font stack is «Persian font limited to Persian letters»,
 // then the English font, then the Persian font in full. "NvFa-<family>" is that Persian-letters-only copy;
-// the bundled fonts get theirs here, Windows fonts get one on demand (window.__nvFaAlias in app.js).
+// the bundled fonts get theirs here, Windows fonts get one on demand (faOnly in fonts.ts).
 window.__nvFaFaces = new Set();
 const faAlias = (family, list) => {
   for (const [url, weight] of list) {

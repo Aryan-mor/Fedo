@@ -24,7 +24,7 @@ function ctxOf(crepe) {
   return crepe.editor.ctx;
 }
 function view(crepe) { return ctxOf(crepe).get(editorViewCtx); }
-const run = (crepe, cmd, payload) => () => { crepe.editor.action(callCommand(cmd.key, payload)); view(crepe).focus(); };
+const run = (crepe, cmd, payload?) => () => { crepe.editor.action(callCommand(cmd.key, payload)); view(crepe).focus(); };
 const pm = (crepe, command) => () => { const v = view(crepe); command(v.state, v.dispatch); v.focus(); };
 
 function markActive(state, name) {

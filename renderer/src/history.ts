@@ -1,6 +1,6 @@
 // Version history panel
 import { diffLines } from 'diff';
-import { el, ICON, fa, faTime, faDay, faDayRel, faClock, modal, toast, relTime } from './ui.js';
+import { el, ICON, fa, faTime, faDay, faDayRel, faClock, modal, toast } from './ui.js';
 import { dirOfText } from './editor.js';
 import { t } from './i18n.js';
 
@@ -104,7 +104,7 @@ export function createHistoryPanel(root, { getTab, getContent, restore, snapshot
 
   async function select(id) {
     selected = id;
-    list.querySelectorAll('.h-item').forEach((n) => n.classList.toggle('sel', n.dataset.id === id));
+    list.querySelectorAll<HTMLElement>('.h-item').forEach((n) => n.classList.toggle('sel', n.dataset.id === id));
     detail.style.display = '';
     const idx = versions.findIndex((v) => v.id === id);
     const text = await read(id);

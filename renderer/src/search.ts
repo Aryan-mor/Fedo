@@ -75,7 +75,7 @@ export const pmSearchPlugin = $prose(() => new Plugin({
 
 export function pmEngine(view) {
   const st = () => pmKey.getState(view.state);
-  const setMeta = (meta, extra) => {
+  const setMeta = (meta, extra?) => {
     let tr = view.state.tr.setMeta(pmKey, meta);
     if (extra) tr = extra(tr);
     view.dispatch(tr);
@@ -173,8 +173,13 @@ export function pmApplyEdits(view, edits) {
 }
 
 // ---------------------------------------------------------------- CodeMirror (source mode)
-const setCm = StateEffect.define();
-const cmField = StateField.define({
+interface CmSearch {
+  regex: RegExp | null;
+  matches: { from: number; to: number }[];
+  current: number;
+}
+const setCm = StateEffect.define<Partial<CmSearch>>();
+const cmField = StateField.define<CmSearch>({
   create: () => ({ regex: null, matches: [], current: -1 }),
   update(s, tr) {
     let next = s;
@@ -245,6 +250,7 @@ export function cmEngine(view) {
 const PERSIAN_ONLY = /[پچژگیک]/; // پ چ ژ گ ی ک: the block is Persian, not Arabic
 const RTL = /[֐-ࣿיִ-﷿ﹰ-﻿]/;
 const FA_DIGITS = '۰۱۲۳۴۵۶۷۸۹';
+// eslint-disable-next-line no-misleading-character-class -- the combining marks are matched on their own
 const ARABIC_ONLY = /[\u0629\u0649\u0625\u0623\u064B-\u0650]/; // ة ى إ أ and Arabic vowel marks
 // Persian if it has letters only Persian uses, or is right-to-left without Arabic-only letters
 const isPersian = (t) => PERSIAN_ONLY.test(t) || (RTL.test(t) && !ARABIC_ONLY.test(t) && !/[\u064A\u0643]/.test(t));

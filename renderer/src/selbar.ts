@@ -44,10 +44,7 @@ function placeBelow(bar) {
   bar.style.top = cur + delta + 'px';
 }
 
-/**
- * @param {(el: Element) => {view: any, pane: Element} | null} find  the tab's editor view for an element
- * @param {(btn: Element) => void} openColor  opens the colour panel of a toolbar button
- */
+/** `find` gives the tab's editor view for an element; `openColor` opens the colour panel of a toolbar button */
 export function installSelectionBar(find, openColor) {
   const root = document.documentElement;
   const watched = new WeakSet();
@@ -60,7 +57,7 @@ export function installSelectionBar(find, openColor) {
     new MutationObserver(() => placeBelow(bar)).observe(bar, { attributes: true, attributeFilter: ['style', 'data-show'] });
   };
 
-  document.addEventListener('mousedown', (e) => {
+  document.addEventListener('mousedown', (e: MouseEvent & { target: Element }) => {
     below = null;
     if (e.button !== 0) return;
     const pm = e.target.closest && e.target.closest('.milkdown .ProseMirror');
@@ -111,7 +108,7 @@ export function installSelectionBar(find, openColor) {
       view.focus();
     }, 0);
   };
-  document.addEventListener('mousedown', (e) => {
+  document.addEventListener('mousedown', (e: MouseEvent & { target: Element }) => {
     drag = null;
     if (e.button !== 0 || !(e.target.closest && e.target.closest('.milkdown .ProseMirror'))) return;
     const hit = find(e.target);
@@ -123,8 +120,8 @@ export function installSelectionBar(find, openColor) {
   // the block handle's + adds a block on pointer-up; it only counts when the press began on it too,
   // so letting go of a text selection over it never adds a block
   let downOn = null;
-  document.addEventListener('pointerdown', (e) => { downOn = e.target.closest && e.target.closest('.milkdown-block-handle .operation-item'); }, true);
-  document.addEventListener('pointerup', (e) => {
+  document.addEventListener('pointerdown', (e: PointerEvent & { target: Element }) => { downOn = e.target.closest && e.target.closest('.milkdown-block-handle .operation-item'); }, true);
+  document.addEventListener('pointerup', (e: PointerEvent & { target: Element }) => {
     const item = e.target.closest && e.target.closest('.milkdown-block-handle .operation-item');
     if (item && item !== downOn) { e.stopPropagation(); e.preventDefault(); }
     downOn = null;
@@ -133,14 +130,14 @@ export function installSelectionBar(find, openColor) {
 
   // colour panel on hover: only after a short rest, and never while a button is held
   let hoverT = null;
-  document.addEventListener('mouseover', (e) => {
+  document.addEventListener('mouseover', (e: MouseEvent & { target: Element }) => {
     const b = e.target.closest && e.target.closest('[data-toolbar-item="nv-color"]');
     if (!b) return;
     clearTimeout(hoverT);
     if (e.buttons || root.classList.contains('nv-selecting')) return;
     hoverT = setTimeout(() => { if (b.matches(':hover')) openColor(b); }, HOVER_DELAY);
   });
-  document.addEventListener('mouseout', (e) => {
+  document.addEventListener('mouseout', (e: MouseEvent & { target: Element; relatedTarget: Node }) => {
     const b = e.target.closest && e.target.closest('[data-toolbar-item="nv-color"]');
     if (b && !b.contains(e.relatedTarget)) clearTimeout(hoverT);
   });

@@ -314,7 +314,7 @@ function createClient(fetchImpl) {
 }
 
 // ---------- Electron wiring ----------
-function setup({ ipcMain, net, safeStorage, app, BrowserWindow }) {
+function setup({ ipcMain, net, safeStorage, app }) {
   const client = createClient((url, opts) => net.fetch(url, opts));
   const keysFile = () => path.join(app.getPath('userData'), 'ai-keys.json');
   const marksDir = () => path.join(app.getPath('userData'), 'ai-marks');

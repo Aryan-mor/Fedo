@@ -1,10 +1,12 @@
 // small UI helpers: icons, menus, modals, toasts
 import { t, langDir, langLocale } from './i18n.js';
 // Icons: Iconly "Light" outlines (24px grid, 1.5 stroke); a few simple glyphs are drawn by hand.
-const s = (d, cls) => `<svg${cls ? ` class="${cls}"` : ''} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
-const p = (d, cls) => s(`<path d="${d}"/>`, cls);
+const s = (d, cls?) => `<svg${cls ? ` class="${cls}"` : ''} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const p = (d, cls?) => s(`<path d="${d}"/>`, cls);
 const LOCK_BODY = 'M15.68 21.25H8.04C5.95 21.25 4.25 19.55 4.25 17.46V13.17C4.25 11.07 5.95 9.38 8.04 9.38H15.68C17.78 9.38 19.48 11.07 19.48 13.17V17.46C19.48 19.55 17.78 21.25 15.68 21.25ZM11.86 14.2V16.42';
+const hIcon = (n) => s(`<path d="M3.5 6v12M11 6v12M3.5 12H11"/><text x="17.8" y="19" text-anchor="middle" font-size="11" font-weight="700" fill="currentColor" stroke="none" font-family="Segoe UI, system-ui, sans-serif">${n}</text>`);
 export const ICON = {
+  h1: hIcon(1), h2: hIcon(2), h3: hIcon(3), h4: hIcon(4), h5: hIcon(5), h6: hIcon(6),
   menu: p('M3 6.5C3 3.87 3.03 3 6.5 3C9.97 3 10 3.87 10 6.5C10 9.13 10.01 10 6.5 10C2.99 10 3 9.13 3 6.5ZM14 6.5C14 3.87 14.03 3 17.5 3C20.97 3 21 3.87 21 6.5C21 9.13 21.01 10 17.5 10C13.99 10 14 9.13 14 6.5ZM3 17.5C3 14.87 3.03 14 6.5 14C9.97 14 10 14.87 10 17.5C10 20.13 10.01 21 6.5 21C2.99 21 3 20.13 3 17.5ZM14 17.5C14 14.87 14.03 14 17.5 14C20.97 14 21 14.87 21 17.5C21 20.13 21.01 21 17.5 21C13.99 21 14 20.13 14 17.5Z'),
   plus: p('M12 6v12M6 12h12'),
   minus: p('M6 12h12'),
@@ -74,9 +76,6 @@ export const ICON = {
   warn: s('<path d="M12 3.6L2.9 19.4h18.2z"/><path d="M12 10v4.4M12 17h.01"/>'),
 };
 
-const hIcon = (n) => s(`<path d="M3.5 6v12M11 6v12M3.5 12H11"/><text x="17.8" y="19" text-anchor="middle" font-size="11" font-weight="700" fill="currentColor" stroke="none" font-family="Segoe UI, system-ui, sans-serif">${n}</text>`);
-for (let n = 1; n <= 6; n++) ICON['h' + n] = hIcon(n);
-
 /**
  * Steppers and the RTL / Auto / LTR switch keep the same sides in both languages: + on the right and − on
  * the left, RTL on the right and LTR on the left. The DOM order flips with the interface direction.
@@ -84,15 +83,40 @@ for (let n = 1; n <= 6; n++) ICON['h' + n] = hIcon(n);
 export const plusValMinus = (plus, val, minus) => (langDir() === 'rtl' ? [plus, val, minus] : [minus, val, plus]);
 export const rtlFirst = (list) => (langDir() === 'rtl' ? list : [...list].reverse());
 
-export function el(tag, attrs = {}, ...children) {
+export type ElementAttrs = Record<string, unknown>;
+export type ElementChild = Node | string | number | null | undefined;
+
+export interface ModalButton<V> {
+  label: string;
+  value?: V;
+  primary?: boolean;
+  danger?: boolean;
+  aside?: boolean;
+}
+export interface ModalOptions<V> {
+  title: string;
+  text?: string;
+  buttons: ModalButton<V>[];
+  input?: string;
+  body?: Node;
+  bodyAfter?: boolean;
+}
+export interface ToastAction {
+  label: string;
+  run: () => unknown;
+}
+
+const isListener = (value: unknown): value is EventListener => typeof value === 'function';
+
+export function el<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: ElementAttrs = {}, ...children: (ElementChild | ElementChild[])[]): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
-    if (k === 'class') e.className = v;
-    else if (k === 'html') e.innerHTML = v;
-    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
-    else if (v !== false && v != null) e.setAttribute(k, v === true ? '' : v);
+    if (k === 'class') e.className = String(v);
+    else if (k === 'html') e.innerHTML = v === null ? '' : String(v);
+    else if (k.startsWith('on')) { if (isListener(v)) e.addEventListener(k.slice(2), v); }
+    else if (v !== false && v != null) e.setAttribute(k, v === true ? '' : String(v));
   }
-  for (const c of children.flat()) if (c != null) e.append(c.nodeType ? c : document.createTextNode(c));
+  for (const c of children.flat()) if (c != null) e.append(typeof c === 'object' ? c : document.createTextNode(String(c)));
   return e;
 }
 
@@ -100,7 +124,7 @@ const openMenus = [];
 // "Menu aim": if a submenu is open and the pointer is heading toward it, wait before switching,
 // so crossing another item on the way (e.g. «جدول» on the way to the «پاراگراف» submenu) does nothing.
 let aimTimer = null;
-let lastPts = [];
+const lastPts = [];
 document.addEventListener('mousemove', (e) => { lastPts.push([e.clientX, e.clientY, performance.now()]); if (lastPts.length > 8) lastPts.shift(); }, true);
 function headingToSub(level) {
   const sub = openMenus[level + 1];
@@ -335,7 +359,9 @@ export function showMenu(items, x, y, onClose = null, end = false) {
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && openMenus.length) { e.stopPropagation(); closeMenu(); } }, true);
 
 /** buttons: [{label, value, primary, danger}] → resolves with value (Escape → null) */
-export function modal({ title, text, buttons, input, body, bodyAfter }) {
+export function modal(options: ModalOptions<unknown> & { input: string }): Promise<string | null>;
+export function modal<V>(options: ModalOptions<V>): Promise<V>;
+export function modal({ title, text, buttons, input, body, bodyAfter }: ModalOptions<unknown>): Promise<unknown> {
   return new Promise((resolve) => {
     const inp = input != null ? el('input', { type: 'text', value: input, dir: 'auto' }) : null;
     const done = (v) => { ov.remove(); document.removeEventListener('keydown', onKey, true); resolve(v); };
@@ -351,7 +377,7 @@ export function modal({ title, text, buttons, input, body, bodyAfter }) {
     document.addEventListener('keydown', onKey, true);
     ov.addEventListener('mousedown', (e) => { if (e.target === ov) done(null); });
     document.body.append(ov);
-    (inp || row.querySelector('.primary') || row.lastChild).focus();
+    (inp || row.querySelector<HTMLElement>('.primary') || row.querySelector<HTMLElement>(':scope > :last-child')).focus();
     if (inp) inp.select();
   });
 }
@@ -362,7 +388,7 @@ const TOAST_ICON = { ok: ICON.check, info: ICON.info, warn: ICON.warn, err: ICON
  * action: { label, run } (or a list) shows pill buttons inside the toast.
  * kind: 'ok' | 'info' | 'warn' | 'err' adds a small coloured icon.
  */
-export function toast(msg, ms = 2200, action = null, kind = null) {
+export function toast(msg: string, ms: number | string = 2200, action: ToastAction | ToastAction[] | null = null, kind: string | null = null) {
   if (typeof ms === 'string') { kind = ms; ms = 2200; }
   document.querySelectorAll('.toast').forEach((t) => t.remove());
   const t = el('div', { class: 'toast' + (kind ? ' k-' + kind : ''), dir: langDir(), role: 'status' },
@@ -373,6 +399,7 @@ export function toast(msg, ms = 2200, action = null, kind = null) {
   document.body.append(t);
   clearTimeout(toastT);
   toastT = setTimeout(() => t.remove(), ms);
+  return t;
 }
 
 /**
@@ -423,7 +450,7 @@ export const faTime = (ts) => new Intl.DateTimeFormat(langLocale(), { hour: '2-d
 /** "Today" / "Yesterday" / full date */
 export function faDayRel(ts) {
   const d0 = new Date(); d0.setHours(0, 0, 0, 0);
-  const days = Math.round((d0 - new Date(ts).setHours(0, 0, 0, 0)) / 86400000);
+  const days = Math.round((d0.getTime() - new Date(ts).setHours(0, 0, 0, 0)) / 86400000);
   return days === 0 ? t('time.today') : days === 1 ? t('time.yesterday') : faDay(ts);
 }
 export const faClock = (ts) => new Intl.DateTimeFormat(langLocale(), { hour: '2-digit', minute: '2-digit' }).format(ts);

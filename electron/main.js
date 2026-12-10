@@ -376,7 +376,6 @@ ipcMain.handle('win:edit', (e, op) => {
 ipcMain.handle('win:new', () => { createWindow(); });
 // move a tab into its own window (optionally always on top), placed where the tab was dropped
 ipcMain.handle('win:detach', (e, payload, opts = {}) => {
-  const src = W(e);
   const { screen } = require('electron');
   const pt = opts.x != null ? { x: Math.round(opts.x), y: Math.round(opts.y) } : screen.getCursorScreenPoint();
   const width = opts.alwaysOnTop ? 640 : 900;
@@ -474,7 +473,8 @@ ipcMain.handle('tab:drag-detach', (e, payload, o = {}) => {
 ipcMain.on('tab:drag-self', (e, pt) => {
   const w = W(e);
   if (!w) return;
-  let offX = Math.round(pt.x), offY = Math.round(pt.y);
+  let offX = Math.round(pt.x);
+  const offY = Math.round(pt.y);
   if (w.isMaximized()) {
     const before = w.getBounds().width;
     w.unmaximize();
@@ -745,7 +745,7 @@ ipcMain.handle('image:fetch', async (_e, url) => {
 // folder tree (markdown files only, sensible depth)
 const SKIP = new Set(['node_modules', '.git', '.svn', '.hg', '.idea', '.vscode', '__pycache__']);
 async function walk(dir, depth) {
-  let entries = [];
+  let entries;
   try { entries = await fsp.readdir(dir, { withFileTypes: true }); } catch { return []; }
   const out = [];
   for (const e of entries) {
@@ -786,7 +786,7 @@ ipcMain.handle('file:unwatch', (e, p) => {
 });
 
 // ---------- Fedora (AI assistant) ----------
-require('./ai').setup({ ipcMain, net, safeStorage, app, BrowserWindow });
+require('./ai').setup({ ipcMain, net, safeStorage, app });
 
 // ---------- IPC: version history ----------
 // layout: userData/history/<key>/index.json + <id>.md

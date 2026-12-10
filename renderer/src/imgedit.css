@@ -1,4 +1,4 @@
-/* image editor (built-in extension); loaded with imgedit.js the first time it opens */
+/* image editor (built-in extension); loaded with imgedit.ts the first time it opens */
 .ie-root { position: fixed; inset: 0; z-index: 1500; background: rgba(22, 22, 26, 0.86); font-family: var(--font-ui); font-size: 13px; color: var(--fg); white-space: nowrap; opacity: 0; transition: opacity 0.14s ease; user-select: none; }
 .ie-root.in { opacity: 1; }
 .ie-root button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; padding: 0; }

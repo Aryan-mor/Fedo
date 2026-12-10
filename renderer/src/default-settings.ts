@@ -1,0 +1,22 @@
+/** how many files the «recent» list keeps */
+export const RECENT_MAX = 10;
+
+// Fedo's own values for the document look; the user can keep their own defaults on top (settings.userDefaults)
+export const FEDO_DOC = { fontSize: 17, lineHeight: 1.95, pageWidth: 860 };
+export const DOC_KEYS = Object.keys(FEDO_DOC);
+
+/** every setting the app knows, with the value a new install starts with */
+export const DEFAULTS = {
+  textFont: '', headFont: '', uiFont: '', zoom: 1, positions: {},
+  theme: 'light', uiLang: 'fa', baseDir: 'rtl', dirMode: 'auto', fontSize: 17, pageWidth: 860, lineHeight: 1.95,
+  autosave: false, snapshotMinutes: 5, restoreSession: true, recent: [],
+  sidebar: true, sideView: 'files', sideOutline: true, sideFiles: true, sideSplit: 0.42, outlineAll: false, folder: null, spellcheck: false, locked: [], logo: '08', verticalTabs: false,
+  autoPair: true, pasteLink: true, plainAfterPaste: true, defaultExt: 'md',
+  userDefaults: null,
+  extColor: true, lastColor: { color: '#D93A3A', bg: null }, extImage: true,
+  extTranslate: true, extGoogle: true, trTo: 'auto', trAlts: true, trAltClick: true, trRecent: [],
+  updateAuto: true, updateDownload: false, updateInstallOnQuit: true,
+  // Fedora (AI assistant)
+  aiProvider: 'gemini', aiName: '', aiIcon: 0, aiIconCustom: null, aiPreview: true, aiMarks: true, aiLang: 'same', aiTabNames: true,
+  aiNoticeOk: false, aiLevel: 'simple', aiExample: true, aiModelCache: {}, aiBaseUrl: '', aiOaiModel: '', aiOaiFallback: '', aiManual: false,
+};

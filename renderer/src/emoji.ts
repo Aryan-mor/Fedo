@@ -99,7 +99,7 @@ export function emojiPanel(opts) {
     return b;
   };
   const grid = (list) => el('div', { class: 'ep-grid' }, list.map(cell));
-  const head = (text, icon) => el('div', { class: 'mh ep-h' }, icon ? el('span', { class: 'ic', html: icon }) : null, text);
+  const head = (text, icon?) => el('div', { class: 'mh ep-h' }, icon ? el('span', { class: 'ic', html: icon }) : null, text);
 
   let sections = [];
   function paintBrowse() {
@@ -160,7 +160,7 @@ export function emojiPanel(opts) {
       r.addEventListener('click', () => pick(h.e));
       rows.append(r);
     }
-    rows.firstChild.classList.add('hv');
+    rows.firstElementChild.classList.add('hv');
     preview(hits[0].e);
     body.append(rows);
   }
@@ -179,7 +179,7 @@ export function emojiPanel(opts) {
     const rowsMode = !!body.querySelector('.ep-rows');
     if (ev.key === 'Enter') {
       ev.preventDefault();
-      const target = rowsMode ? body.querySelector('.ep-row.hv') : document.activeElement.closest && document.activeElement.closest('.eb');
+      const target = rowsMode ? body.querySelector<HTMLElement>('.ep-row.hv') : document.activeElement.closest && document.activeElement.closest<HTMLElement>('.eb');
       if (target) target.click();
       return;
     }
@@ -194,8 +194,8 @@ export function emojiPanel(opts) {
       return;
     }
     if (rowsMode || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(ev.key)) return;
-    const cells = [...body.querySelectorAll('.eb')];
-    const i = cells.indexOf(document.activeElement);
+    const cells = [...body.querySelectorAll<HTMLElement>('.eb')];
+    const i = cells.findIndex((cell) => cell === document.activeElement);
     if (i < 0) { if (ev.key === 'ArrowDown' && cells[0]) { ev.preventDefault(); cells[0].focus(); } return; }
     ev.preventDefault();
     const rtl = langDir() === 'rtl';
