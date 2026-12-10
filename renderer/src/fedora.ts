@@ -952,12 +952,13 @@ async function applyChange(t, range, { cmd, beforeMd, beforeText, afterMd }) {
     hist = r && r.id;
   }
   const view = getView(t.crepe);
-  const { tr, from, to } = replaceRange(t, range, afterMd);
-  const afterText = tr.doc.textBetween(from, to, '\n', ' ').trim();
+  // not named `tr`: that is the translate function, used just below
+  const { tr: change, from, to } = replaceRange(t, range, afterMd);
+  const afterText = change.doc.textBetween(from, to, '\n', ' ').trim();
   const mark = { id: newAiMarkId(), time: Date.now(), cmd, scope: tr('ai.scope.shortSel'),
-    inline: !!range.inline && tr.doc.resolve(from).parent.isTextblock, from, to, beforeMd, afterMd, beforeText, afterText, hist };
-  closeHistory(tr);
-  view.dispatch(tr.setMeta(markKey, { add: mark }).scrollIntoView());
+    inline: !!range.inline && change.doc.resolve(from).parent.isTextblock, from, to, beforeMd, afterMd, beforeText, afterText, hist };
+  closeHistory(change);
+  view.dispatch(change.setMeta(markKey, { add: mark }).scrollIntoView());
   view.dispatch(closeHistory(view.state.tr));
   view.focus();
   persistMarks(t);
