@@ -16,7 +16,6 @@ import { DEFAULTS, DOC_KEYS, FEDO_DOC, RECENT_MAX } from './default-settings.js'
 import { DEFAULT_EN_FONT, FONTS, faOnly, fontStack, loadSystemFonts } from './fonts.js';
 import { fuzzyScore } from './fuzzy.js';
 import { HEADING_KEY_COUNT, headingAfterStep, headingIndexAt, headingIndexFromCode, headingStepFromKey } from './heading-nav.js';
-import { headingKeyComp, setHeadingKeys, sourceHeadingKeys } from './heading-keys.js';
 import { LOGOS } from './logos.js';
 import { countWords, htmlForClipboard, plainForClipboard } from './markdown-text.js';
 import { MORE_THEMES, THEMES, moreThemeCss } from './theme-catalog.js';
@@ -3837,14 +3836,10 @@ function showLockedToast() {
   lockToastAt = Date.now();
   toast(tr('safeMode.blockedToast'), 4000, { label: tr('safeMode.turnOff'), run: () => { const t = active(); if (t) setLocked(t, false); } });
 }
-/** keep the read-only flag and the heading-number chips in step with safe mode */
+/** keep the source editor read-only while safe mode is on */
 function syncLockView(t: Tab): void {
-  if (t.crepe) { try { setHeadingKeys(getView(t.crepe), !!t.locked); } catch {} }
   if (!t.cm) return;
-  t.cm.dispatch({ effects: [
-    readOnlyComp.reconfigure(CMState.readOnly.of(!!t.locked)),
-    headingKeyComp.reconfigure(sourceHeadingKeys(!!t.locked)),
-  ] });
+  t.cm.dispatch({ effects: readOnlyComp.reconfigure(CMState.readOnly.of(!!t.locked)) });
 }
 interface NavHeading { dom?: unknown; line?: number }
 function docHeadings(t: Tab): NavHeading[] {

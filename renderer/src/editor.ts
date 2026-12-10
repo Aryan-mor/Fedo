@@ -1,7 +1,6 @@
 // Editor wrapper: WYSIWYG (Milkdown Crepe) + source mode (CodeMirror)
 import { Crepe } from '@milkdown/crepe';
 import { autoPair, pairBackspace, pasteBehaviour, ltrIslands, changedBlocks } from './typing.js';
-import { headingKeysPlugin, headingKeyComp, sourceHeadingKeys } from './heading-keys.js';
 import { pmSearchPlugin, cmSearchExtension } from './search.js';
 import { tableCellSchema, tableHeaderSchema } from '@milkdown/kit/preset/gfm';
 import { syncHeadingIdPlugin } from '@milkdown/kit/preset/commonmark';
@@ -602,7 +601,7 @@ export async function createEditor(root, markdownText, hooks) {
       },
     },
   });
-  crepe.editor.use(wordUndo).use(dirPlugin).use(focusPlugin).use(headingKeysPlugin).use(autoPair).use(pairBackspace).use(pasteBehaviour).use(ltrIslands).use(pmSearchPlugin).use(noPointerScroll).use(rawHtmlView)
+  crepe.editor.use(wordUndo).use(dirPlugin).use(focusPlugin).use(autoPair).use(pairBackspace).use(pasteBehaviour).use(ltrIslands).use(pmSearchPlugin).use(noPointerScroll).use(rawHtmlView)
     .use(naturalAlign(tableCellSchema)).use(naturalAlign(tableHeaderSchema)).use(textColorPlugins);
   for (const p of hooks.plugins || []) crepe.editor.use(p);
   crepe.editor.config(keepImageAlt);
@@ -760,7 +759,6 @@ export function createSource(parent, md, onChange, onSelect) {
         EditorView.contentAttributes.of({ spellcheck: 'true' }),
         lineDirs,
         cmSearchExtension,
-        headingKeyComp.of(sourceHeadingKeys(false)),
         readOnlyComp.of(EditorState.readOnly.of(false)),
       ],
     }),
