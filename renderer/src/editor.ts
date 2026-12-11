@@ -765,13 +765,4 @@ export function createSource(parent, md, onChange, onSelect) {
   });
   return view;
 }
-export function sourceHeadings(md) {
-  const out = [];
-  let inCode = false;
-  md.split('\n').forEach((line, i) => {
-    if (/^\s*(```|~~~)/.test(line)) inCode = !inCode;
-    const m = !inCode && /^(#{1,6})\s+(.+?)\s*#*\s*$/.exec(line);
-    if (m) out.push({ level: m[1].length, text: m[2], line: i });
-  });
-  return out;
-}
+export { sourceHeadings } from './heading-nav.js';

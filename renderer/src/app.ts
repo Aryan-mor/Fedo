@@ -15,6 +15,7 @@ import { ensure, mix } from './contrast.js';
 import { DEFAULTS, DOC_KEYS, FEDO_DOC, RECENT_MAX } from './default-settings.js';
 import { DEFAULT_EN_FONT, FONTS, faOnly, fontStack, loadSystemFonts } from './fonts.js';
 import { fuzzyScore } from './fuzzy.js';
+import { HEADING_DIGIT_GAP_MS, headingAfterStep, headingDigitFromCode, headingIndexAt, headingStepFromKey, nextHeadingNumber, type HeadingDigitSeq } from './heading-nav.js';
 import { LOGOS } from './logos.js';
 import { countWords, htmlForClipboard, plainForClipboard } from './markdown-text.js';
 import { MORE_THEMES, THEMES, moreThemeCss } from './theme-catalog.js';
@@ -2416,7 +2417,7 @@ function setMode(t, mode) {
     const md = t.md;
     if (!t.cm) t.cm = createSource(t.src, md, (text) => { if (t.mode === 'source') contentChanged(t, text); }, (sel) => { if (t.id === activeId) showSelectionCount(sel); });
     else t.cm.dispatch({ changes: { from: 0, to: t.cm.state.doc.length, insert: md } });
-    t.cm.dispatch({ effects: readOnlyComp.reconfigure(CMState.readOnly.of(!!t.locked)) });
+    syncLockView(t);
     applySpell(t);
     t.mode = 'source';
     t.pane.classList.add('source-mode');
@@ -2623,8 +2624,9 @@ function renderOutline() {
   const items = outlineModel(raw);
   const rail = el('nav', { class: 'ol-rail', dir: outlineListDir(t, items), 'aria-label': tr('sidebar.outline') });
   items.forEach((h, i) => {
-    const row = el('button', { type: 'button', class: 'outline-item k-' + h.kind, 'data-l': h.level, style: h.kind === 'sub' ? `--d:${h.depth}` : null, title: h.text || null },
-      el('span', { dir: bidi(h.text) }, h.text || '…'));
+    const key = t.locked ? el('kbd', { class: 'ol-key', 'aria-hidden': 'true' }, fa(i + 1)) : null;
+    const row = el('button', { type: 'button', class: 'outline-item k-' + h.kind + (key ? ' has-key' : ''), 'data-l': h.level, style: h.kind === 'sub' ? `--d:${h.depth}` : null, title: h.text || null },
+      key, el('span', { dir: bidi(h.text) }, h.text || '…'));
     row.addEventListener('click', () => outlineGo(t, i));
     // a mouse press doesn't focus the row: focusing a half-hidden row scrolled the list under the pointer
     row.addEventListener('mousedown', (e) => { if (e.button === 0) e.preventDefault(); });
@@ -3141,7 +3143,7 @@ const KEY_LIST = [
   [['menu.file.newTab', 'Ctrl+T'], ['menu.file.newWindow', 'Ctrl+N'], ['common.open', 'Ctrl+O'], ['menu.file.quickOpen', 'Ctrl+P'], ['sidebar.openFolder', 'Ctrl+Shift+O'], ['common.save', 'Ctrl+S'], ['menu.file.saveAs', 'Ctrl+Shift+S'], ['common.saveAll', 'Ctrl+Alt+S'],
     ['keys.closeTab', 'Ctrl+W'], ['tabs.reopenClosed', 'Ctrl+Shift+T'], ['keys.renameTab', 'F2'], ['keys.nextTab', 'Ctrl+Tab'], ['toolbar.history', 'Ctrl+Shift+H'], ['settings.title', 'Ctrl+,'], ['keys.fullscreen', 'F11']],
   [['keys.find', 'Ctrl+F'], ['find.replace', 'Ctrl+H'], ['context.copyPlain', 'Ctrl+Shift+C'], ['context.pastePlain', 'Ctrl+Shift+V'], ['editor.toolbar.strike', 'Alt+Shift+5'], ['keys.slashMenu', '/'], ['keys.openLink', 'Ctrl+Click'], ['status.sourceCode', 'Ctrl+/'], ['sidebar.title', 'Ctrl+Shift+L'],
-    ['sidebar.outline', 'Ctrl+Shift+1'], ['keys.translateSel', 'Alt+T'], ['keys.instantTranslate', 'Alt+Double-click'], ['safeMode.title', 'F8'], ['keys.aiAssistant', 'Ctrl+J'], ['keys.aiWholeDoc', 'Ctrl+Shift+J'], ['status.zoomIn', 'Ctrl+='], ['status.zoomOut', 'Ctrl+-'], ['keys.actualSize', 'Ctrl+0']],
+    ['sidebar.outline', 'Ctrl+Shift+1'], ['keys.translateSel', 'Alt+T'], ['keys.instantTranslate', 'Alt+Double-click'], ['safeMode.title', 'F8'], ['keys.safeHeading', '1, 11…'], ['keys.safeHeadingStep', '← →'], ['keys.aiAssistant', 'Ctrl+J'], ['keys.aiWholeDoc', 'Ctrl+Shift+J'], ['status.zoomIn', 'Ctrl+='], ['status.zoomOut', 'Ctrl+-'], ['keys.actualSize', 'Ctrl+0']],
 ];
 let settingsOpen = null;
 async function openSettings(section = 'look') {
@@ -3814,7 +3816,7 @@ window.addEventListener('blur', () => document.body.classList.remove('ctrl-down'
 function setLocked(t, on, silent = false) {
   t.locked = !!on;
   try { t.crepe.setReadonly(t.locked); } catch {}
-  if (t.cm) t.cm.dispatch({ effects: readOnlyComp.reconfigure(CMState.readOnly.of(t.locked)) });
+  syncLockView(t);
   t.pane.classList.toggle('locked', t.locked);
   if (t.path) {
     const k = posKey(t.path);
@@ -3824,7 +3826,7 @@ function setLocked(t, on, silent = false) {
     persistSettings();
   }
   renderTabs();
-  if (t.id === activeId) updateStatus();
+  if (t.id === activeId) { updateStatus(); if (outlineShown()) renderOutline(); }
   if (!silent) toast(t.locked ? tr('safeMode.turnedOnToast') : tr('safeMode.turnedOffToast'));
   if (!t.locked && t.id === activeId) focusEditor(t);
 }
@@ -3833,6 +3835,69 @@ function showLockedToast() {
   if (Date.now() - lockToastAt < 1800) return;
   lockToastAt = Date.now();
   toast(tr('safeMode.blockedToast'), 4000, { label: tr('safeMode.turnOff'), run: () => { const t = active(); if (t) setLocked(t, false); } });
+}
+/** keep the source editor read-only while safe mode is on */
+function syncLockView(t: Tab): void {
+  if (!t.cm) return;
+  t.cm.dispatch({ effects: readOnlyComp.reconfigure(CMState.readOnly.of(!!t.locked)) });
+}
+interface NavHeading { dom?: unknown; line?: number }
+function docHeadings(t: Tab): NavHeading[] {
+  if (t.mode === 'source') return t.cm ? sourceHeadings(t.cm.state.doc.toString()) : [];
+  return t.crepe ? headingsFromView(t.crepe) : [];
+}
+/** a menu, a dialog or a text field owns the keys */
+function headingNavBlocked(): boolean {
+  return isTypingField() || !!document.querySelector('.menu, .popover, .fd-card, .ie-root');
+}
+function currentHeadingIndex(t: Tab, headings: NavHeading[]): number {
+  if (outline.tab === t && outline.items.length === headings.length && Date.now() < outline.lock && outline.active >= 0) return outline.active;
+  const line = Math.min(80, t.pane.clientHeight * 0.25);
+  return headingIndexAt(headings.map((h) => outlineTop(t, h, t.pane)), line);
+}
+function goLockedHeading(t: Tab, index: number): void {
+  const headings = docHeadings(t);
+  const h = headings[index];
+  if (!h) return;
+  const y = outlineTop(t, h, t.pane);
+  if (y != null) t.pane.scrollTo({ top: Math.max(0, t.pane.scrollTop + y - 24) });
+  else if (t.mode !== 'source' && h.dom instanceof Element) h.dom.scrollIntoView({ block: 'start' });
+  if (!outlineShown() || outline.tab !== t) return;
+  if (outline.items.length !== headings.length) renderOutline();
+  if (outline.items.length !== headings.length) return;
+  outline.lock = Date.now() + 1500;
+  outline.active = index;
+  outline.frac = 0;
+  paintOutline();
+}
+/** digits of the heading number still being typed */
+let headingDigitSeq: HeadingDigitSeq | null = null;
+/** number keys and left/right jump between headings; returns true when the key was one of those */
+function lockedHeadingKey(e: KeyboardEvent, t: Tab): boolean {
+  if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || headingNavBlocked()) return false;
+  const digit = headingDigitFromCode(e.code);
+  if (digit == null) {
+    const step = headingStepFromKey(e.key);
+    if (step == null) return false;
+    e.preventDefault();
+    e.stopPropagation();
+    headingDigitSeq = null;
+    const headings = docHeadings(t);
+    const target = headingAfterStep(currentHeadingIndex(t, headings), headings.length, step);
+    if (target != null) goLockedHeading(t, target);
+    return true;
+  }
+  e.preventDefault();
+  e.stopPropagation();
+  // a held key repeats; that is not a second digit of 11
+  if (e.repeat) return true;
+  const seq = nextHeadingNumber(headingDigitSeq, digit, Date.now(), HEADING_DIGIT_GAP_MS);
+  if (seq == null) return true;
+  headingDigitSeq = seq;
+  const headings = docHeadings(t);
+  const index = seq.value - 1;
+  if (index >= 0 && index < headings.length) goLockedHeading(t, index);
+  return true;
 }
 function isEditKey(e) {
   const a = document.activeElement;
@@ -4286,6 +4351,7 @@ function onKey(e) {
   if (e.key === 'Escape' && splitOn() && !$('#split-pick').hidden && !document.querySelector('.menu, .overlay')) { handled(); endSplit(); return; }
   if (e.key === 'Escape' && tabSel.size > 1 && !document.querySelector('.menu, .overlay')) { handled(); clearTabSel(); return; }
   if (e.key === 'F8') { handled(); if (t) setLocked(t, !t.locked); return; }
+  if (t && t.locked && lockedHeadingKey(e, t)) return;
   if (ctrl && e.shiftKey && !e.altKey && code === 'KeyC' && t && !isTypingField()) { handled(); copyPlainText(t); return; }
   if (t && t.locked && isEditKey(e)) { handled(); showLockedToast(); return; }
   if (ctrl && !e.shiftKey && !e.altKey && e.code === 'KeyA' && t && !isTypingField()) { handled(); selectAllDoc(t); return; }
