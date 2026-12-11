@@ -1,11 +1,12 @@
 /**
- * Safe-mode heading jumps. 1–9 (the number row or the numpad) pick a heading.
- * Left steps to the previous heading and right to the next, in document order.
- * Up and down stay free so the page can still scroll.
+ * Safe-mode heading jumps. Digits on the number row or the numpad pick a heading.
+ * A digit within HEADING_DIGIT_GAP_MS of the previous one is appended, so 1 then 1
+ * is heading 11 and 1, 1, 0 is heading 110. Left steps to the previous heading and
+ * right to the next, in document order. Up and down stay free so the page can still scroll.
  */
 
-/** How many headings the number keys reach. */
-export const HEADING_KEY_COUNT = 9;
+/** Digits typed at least this close together belong to one heading number. */
+export const HEADING_DIGIT_GAP_MS = 500;
 
 export interface MdHeading {
   level: number;
@@ -13,13 +14,30 @@ export interface MdHeading {
   line: number;
 }
 
-const NUMBER_KEY = /^(?:Digit|Numpad)([1-9])$/;
+/** One heading number built from digits, and when the latest digit arrived. */
+export interface HeadingDigitSeq {
+  /** 1-based heading number typed so far. */
+  value: number;
+  at: number;
+}
 
-/** 0-based heading index for Digit/Numpad 1–9, or null. */
-export function headingIndexFromCode(code: string): number | null {
-  const digit = NUMBER_KEY.exec(code)?.[1];
+const DIGIT_KEY = /^(?:Digit|Numpad)(\d)$/;
+
+/** 0–9 from the number row or the numpad, or null when `code` is not a digit key. */
+export function headingDigitFromCode(code: string): number | null {
+  const digit = DIGIT_KEY.exec(code)?.[1];
   if (digit == null) return null;
-  return Number(digit) - 1;
+  return Number(digit);
+}
+
+/**
+ * Fold `digit` into the number being typed. A digit that arrives within `gap` ms
+ * continues it. A later digit starts a new number, and zero never starts one.
+ */
+export function nextHeadingNumber(prev: HeadingDigitSeq | null, digit: number, now: number, gap: number): HeadingDigitSeq | null {
+  if (prev != null && now - prev.at <= gap) return { value: prev.value * 10 + digit, at: now };
+  if (digit === 0) return null;
+  return { value: digit, at: now };
 }
 
 /** −1 for the previous heading (ArrowLeft), +1 for the next (ArrowRight). */

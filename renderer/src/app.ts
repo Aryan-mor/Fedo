@@ -15,7 +15,7 @@ import { ensure, mix } from './contrast.js';
 import { DEFAULTS, DOC_KEYS, FEDO_DOC, RECENT_MAX } from './default-settings.js';
 import { DEFAULT_EN_FONT, FONTS, faOnly, fontStack, loadSystemFonts } from './fonts.js';
 import { fuzzyScore } from './fuzzy.js';
-import { HEADING_KEY_COUNT, headingAfterStep, headingIndexAt, headingIndexFromCode, headingStepFromKey } from './heading-nav.js';
+import { HEADING_DIGIT_GAP_MS, headingAfterStep, headingDigitFromCode, headingIndexAt, headingStepFromKey, nextHeadingNumber, type HeadingDigitSeq } from './heading-nav.js';
 import { LOGOS } from './logos.js';
 import { countWords, htmlForClipboard, plainForClipboard } from './markdown-text.js';
 import { MORE_THEMES, THEMES, moreThemeCss } from './theme-catalog.js';
@@ -2624,7 +2624,7 @@ function renderOutline() {
   const items = outlineModel(raw);
   const rail = el('nav', { class: 'ol-rail', dir: outlineListDir(t, items), 'aria-label': tr('sidebar.outline') });
   items.forEach((h, i) => {
-    const key = t.locked && i < HEADING_KEY_COUNT ? el('kbd', { class: 'ol-key', 'aria-hidden': 'true' }, fa(i + 1)) : null;
+    const key = t.locked ? el('kbd', { class: 'ol-key', 'aria-hidden': 'true' }, fa(i + 1)) : null;
     const row = el('button', { type: 'button', class: 'outline-item k-' + h.kind + (key ? ' has-key' : ''), 'data-l': h.level, style: h.kind === 'sub' ? `--d:${h.depth}` : null, title: h.text || null },
       key, el('span', { dir: bidi(h.text) }, h.text || '…'));
     row.addEventListener('click', () => outlineGo(t, i));
@@ -3143,7 +3143,7 @@ const KEY_LIST = [
   [['menu.file.newTab', 'Ctrl+T'], ['menu.file.newWindow', 'Ctrl+N'], ['common.open', 'Ctrl+O'], ['menu.file.quickOpen', 'Ctrl+P'], ['sidebar.openFolder', 'Ctrl+Shift+O'], ['common.save', 'Ctrl+S'], ['menu.file.saveAs', 'Ctrl+Shift+S'], ['common.saveAll', 'Ctrl+Alt+S'],
     ['keys.closeTab', 'Ctrl+W'], ['tabs.reopenClosed', 'Ctrl+Shift+T'], ['keys.renameTab', 'F2'], ['keys.nextTab', 'Ctrl+Tab'], ['toolbar.history', 'Ctrl+Shift+H'], ['settings.title', 'Ctrl+,'], ['keys.fullscreen', 'F11']],
   [['keys.find', 'Ctrl+F'], ['find.replace', 'Ctrl+H'], ['context.copyPlain', 'Ctrl+Shift+C'], ['context.pastePlain', 'Ctrl+Shift+V'], ['editor.toolbar.strike', 'Alt+Shift+5'], ['keys.slashMenu', '/'], ['keys.openLink', 'Ctrl+Click'], ['status.sourceCode', 'Ctrl+/'], ['sidebar.title', 'Ctrl+Shift+L'],
-    ['sidebar.outline', 'Ctrl+Shift+1'], ['keys.translateSel', 'Alt+T'], ['keys.instantTranslate', 'Alt+Double-click'], ['safeMode.title', 'F8'], ['keys.safeHeading', '1-9'], ['keys.safeHeadingStep', '← →'], ['keys.aiAssistant', 'Ctrl+J'], ['keys.aiWholeDoc', 'Ctrl+Shift+J'], ['status.zoomIn', 'Ctrl+='], ['status.zoomOut', 'Ctrl+-'], ['keys.actualSize', 'Ctrl+0']],
+    ['sidebar.outline', 'Ctrl+Shift+1'], ['keys.translateSel', 'Alt+T'], ['keys.instantTranslate', 'Alt+Double-click'], ['safeMode.title', 'F8'], ['keys.safeHeading', '1, 11…'], ['keys.safeHeadingStep', '← →'], ['keys.aiAssistant', 'Ctrl+J'], ['keys.aiWholeDoc', 'Ctrl+Shift+J'], ['status.zoomIn', 'Ctrl+='], ['status.zoomOut', 'Ctrl+-'], ['keys.actualSize', 'Ctrl+0']],
 ];
 let settingsOpen = null;
 async function openSettings(section = 'look') {
@@ -3870,19 +3870,33 @@ function goLockedHeading(t: Tab, index: number): void {
   outline.frac = 0;
   paintOutline();
 }
+/** digits of the heading number still being typed */
+let headingDigitSeq: HeadingDigitSeq | null = null;
 /** number keys and left/right jump between headings; returns true when the key was one of those */
 function lockedHeadingKey(e: KeyboardEvent, t: Tab): boolean {
   if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || headingNavBlocked()) return false;
-  const index = headingIndexFromCode(e.code);
-  const step = index == null ? headingStepFromKey(e.key) : null;
-  if (index == null && step == null) return false;
+  const digit = headingDigitFromCode(e.code);
+  if (digit == null) {
+    const step = headingStepFromKey(e.key);
+    if (step == null) return false;
+    e.preventDefault();
+    e.stopPropagation();
+    headingDigitSeq = null;
+    const headings = docHeadings(t);
+    const target = headingAfterStep(currentHeadingIndex(t, headings), headings.length, step);
+    if (target != null) goLockedHeading(t, target);
+    return true;
+  }
   e.preventDefault();
   e.stopPropagation();
+  // a held key repeats; that is not a second digit of 11
+  if (e.repeat) return true;
+  const seq = nextHeadingNumber(headingDigitSeq, digit, Date.now(), HEADING_DIGIT_GAP_MS);
+  if (seq == null) return true;
+  headingDigitSeq = seq;
   const headings = docHeadings(t);
-  let target: number | null = null;
-  if (index != null) target = index < headings.length ? index : null;
-  else if (step != null) target = headingAfterStep(currentHeadingIndex(t, headings), headings.length, step);
-  if (target != null) goLockedHeading(t, target);
+  const index = seq.value - 1;
+  if (index >= 0 && index < headings.length) goLockedHeading(t, index);
   return true;
 }
 function isEditKey(e) {
