@@ -168,7 +168,7 @@ html[dir='ltr'] #statusbar { flex-direction: row-reverse; }
 .ol-key {
   flex: none; box-sizing: border-box; min-width: 18px; height: 18px; padding: 0 4px;
   display: grid; place-items: center; border-radius: 6px; background: var(--ctl); color: var(--muted);
-  font: 600 11px/1 var(--font-ui); -webkit-text-stroke: 0; user-select: none;
+  font: 600 11px/1 var(--font-ui); white-space: nowrap; -webkit-text-stroke: 0; user-select: none;
 }
 .outline-item.on .ol-key { background: var(--sel); color: var(--accent); }
 .outline-item.k-sub.on::before { background: var(--accent); transform: scaleX(1.25); }
