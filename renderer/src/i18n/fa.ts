@@ -749,7 +749,7 @@ export default {
   'keys.nextTab': 'تب بعدی',
   'keys.openLink': 'باز کردن پیوند در متن',
   'keys.renameTab': 'تغییر نام تب',
-  'keys.safeHeading': 'رفتن به سرفصل در حالت امن',
+  'keys.safeHeading': 'رفتن به سرفصل در حالت امن، یا از سرفصل‌ها',
   'keys.safeHeadingStep': 'سرفصل قبلی و بعدی',
   'keys.slashMenu': 'درج بلوک (منوی اسلش)',
   'keys.translateSel': 'ترجمه‌ی متن انتخاب‌شده',

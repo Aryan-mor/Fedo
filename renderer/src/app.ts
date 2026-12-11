@@ -15,7 +15,7 @@ import { ensure, mix } from './contrast.js';
 import { DEFAULTS, DOC_KEYS, FEDO_DOC, RECENT_MAX } from './default-settings.js';
 import { DEFAULT_EN_FONT, FONTS, faOnly, fontStack, loadSystemFonts } from './fonts.js';
 import { fuzzyScore } from './fuzzy.js';
-import { HEADING_DIGIT_GAP_MS, headingAfterStep, headingDigitFromCode, headingIndexAt, headingStepFromKey, nextHeadingNumber, type HeadingDigitSeq } from './heading-nav.js';
+import { HEADING_DIGIT_GAP_MS, headingAfterStep, headingDigitFromCode, headingIndexAt, headingIndexForParts, headingNumbers, headingStepFromKey, isHeadingDot, nextHeadingSequence, type HeadingDigitSeq, type HeadingSeqKey } from './heading-nav.js';
 import { LOGOS } from './logos.js';
 import { countWords, htmlForClipboard, plainForClipboard } from './markdown-text.js';
 import { MORE_THEMES, THEMES, moreThemeCss } from './theme-catalog.js';
@@ -84,7 +84,7 @@ function buildLayout() {
   const sidebar = el('div', { id: 'sidebar' },
     el('section', { class: 'side-part', id: 'side-outline', 'aria-label': tr('sidebar.outline') },
       sideHead(tr('sidebar.outline'), tr('sidebar.hideOutline'), 'sideOutline', olOpts),
-      el('div', { class: 'side-body', id: 'outline-body' })),
+      el('div', { class: 'side-body', id: 'outline-body', tabindex: '-1' })),
     el('div', { id: 'side-split', role: 'separator', 'aria-orientation': 'horizontal', 'aria-label': tr('sidebar.splitLabel'), tabindex: '0' }, el('i')),
     el('section', { class: 'side-part', id: 'side-files', 'aria-label': tr('sidebar.filesRecent') },
       sideHead(tr('sidebar.filesRecent'), tr('sidebar.hideFiles'), 'sideFiles'),
@@ -2622,14 +2622,20 @@ function renderOutline() {
     return;
   }
   const items = outlineModel(raw);
+  const numbers = headingNumbers(items.map((h: { parent: number }) => h.parent));
   const rail = el('nav', { class: 'ol-rail', dir: outlineListDir(t, items), 'aria-label': tr('sidebar.outline') });
   items.forEach((h, i) => {
-    const key = t.locked ? el('kbd', { class: 'ol-key', 'aria-hidden': 'true' }, fa(i + 1)) : null;
+    const parts = numbers[i] ?? [];
+    const key = parts.length ? el('kbd', { class: 'ol-key', dir: 'ltr', 'aria-hidden': 'true' }, headingKeyLabel(parts)) : null;
     const row = el('button', { type: 'button', class: 'outline-item k-' + h.kind + (key ? ' has-key' : ''), 'data-l': h.level, style: h.kind === 'sub' ? `--d:${h.depth}` : null, title: h.text || null },
       key, el('span', { dir: bidi(h.text) }, h.text || '…'));
     row.addEventListener('click', () => outlineGo(t, i));
     // a mouse press doesn't focus the row: focusing a half-hidden row scrolled the list under the pointer
-    row.addEventListener('mousedown', (e) => { if (e.button === 0) e.preventDefault(); });
+    row.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      body.focus({ preventScroll: true });
+    });
     rail.append(row);
     outline.rows.push(row);
   });
@@ -3143,7 +3149,7 @@ const KEY_LIST = [
   [['menu.file.newTab', 'Ctrl+T'], ['menu.file.newWindow', 'Ctrl+N'], ['common.open', 'Ctrl+O'], ['menu.file.quickOpen', 'Ctrl+P'], ['sidebar.openFolder', 'Ctrl+Shift+O'], ['common.save', 'Ctrl+S'], ['menu.file.saveAs', 'Ctrl+Shift+S'], ['common.saveAll', 'Ctrl+Alt+S'],
     ['keys.closeTab', 'Ctrl+W'], ['tabs.reopenClosed', 'Ctrl+Shift+T'], ['keys.renameTab', 'F2'], ['keys.nextTab', 'Ctrl+Tab'], ['toolbar.history', 'Ctrl+Shift+H'], ['settings.title', 'Ctrl+,'], ['keys.fullscreen', 'F11']],
   [['keys.find', 'Ctrl+F'], ['find.replace', 'Ctrl+H'], ['context.copyPlain', 'Ctrl+Shift+C'], ['context.pastePlain', 'Ctrl+Shift+V'], ['editor.toolbar.strike', 'Alt+Shift+5'], ['keys.slashMenu', '/'], ['keys.openLink', 'Ctrl+Click'], ['status.sourceCode', 'Ctrl+/'], ['sidebar.title', 'Ctrl+Shift+L'],
-    ['sidebar.outline', 'Ctrl+Shift+1'], ['keys.translateSel', 'Alt+T'], ['keys.instantTranslate', 'Alt+Double-click'], ['safeMode.title', 'F8'], ['keys.safeHeading', '1, 11…'], ['keys.safeHeadingStep', '← →'], ['keys.aiAssistant', 'Ctrl+J'], ['keys.aiWholeDoc', 'Ctrl+Shift+J'], ['status.zoomIn', 'Ctrl+='], ['status.zoomOut', 'Ctrl+-'], ['keys.actualSize', 'Ctrl+0']],
+    ['sidebar.outline', 'Ctrl+Shift+1'], ['keys.translateSel', 'Alt+T'], ['keys.instantTranslate', 'Alt+Double-click'], ['safeMode.title', 'F8'], ['keys.safeHeading', '1, 2.1'], ['keys.safeHeadingStep', '← →'], ['keys.aiAssistant', 'Ctrl+J'], ['keys.aiWholeDoc', 'Ctrl+Shift+J'], ['status.zoomIn', 'Ctrl+='], ['status.zoomOut', 'Ctrl+-'], ['keys.actualSize', 'Ctrl+0']],
 ];
 let settingsOpen = null;
 async function openSettings(section = 'look') {
@@ -3870,13 +3876,32 @@ function goLockedHeading(t: Tab, index: number): void {
   outline.frac = 0;
   paintOutline();
 }
-/** digits of the heading number still being typed */
+/** digits of the heading number still being typed, such as 2.1 */
 let headingDigitSeq: HeadingDigitSeq | null = null;
-/** number keys and left/right jump between headings; returns true when the key was one of those */
-function lockedHeadingKey(e: KeyboardEvent, t: Tab): boolean {
+/** 2.1, with each part in the interface's own digits */
+function headingKeyLabel(parts: readonly number[]): string {
+  return parts.map((n) => fa(n)).join('.');
+}
+/** the same heading list the outline numbers, so 2.1 is the first subheading under 2 */
+function headingNumberParts(t: Tab): number[][] {
+  const raw = t.mode === 'source'
+    ? (t.cm ? sourceHeadings(t.cm.state.doc.toString()) : [])
+    : (t.crepe ? headingsFromView(t.crepe) : []);
+  return headingNumbers(outlineModel(raw).map((h: { parent: number }) => h.parent));
+}
+/** focus is in the outline, so number keys jump even while the document is unlocked */
+function outlineFocused(): boolean {
+  const side = $('#side-outline');
+  const a = document.activeElement;
+  return a instanceof Node && !!side && side.contains(a);
+}
+/** number keys and, while locked, left and right jump between headings */
+function headingNavKey(e: KeyboardEvent, t: Tab, arrows: boolean): boolean {
   if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || headingNavBlocked()) return false;
   const digit = headingDigitFromCode(e.code);
-  if (digit == null) {
+  const dot = digit == null && isHeadingDot(e.code, e.key);
+  if (digit == null && !dot) {
+    if (!arrows) return false;
     const step = headingStepFromKey(e.key);
     if (step == null) return false;
     e.preventDefault();
@@ -3889,14 +3914,14 @@ function lockedHeadingKey(e: KeyboardEvent, t: Tab): boolean {
   }
   e.preventDefault();
   e.stopPropagation();
-  // a held key repeats; that is not a second digit of 11
+  // a held key repeats; that is not another digit of 11 or 2.1
   if (e.repeat) return true;
-  const seq = nextHeadingNumber(headingDigitSeq, digit, Date.now(), HEADING_DIGIT_GAP_MS);
+  const key: HeadingSeqKey = digit == null ? { kind: 'dot' } : { kind: 'digit', digit };
+  const seq = nextHeadingSequence(headingDigitSeq, key, Date.now(), HEADING_DIGIT_GAP_MS);
   if (seq == null) return true;
   headingDigitSeq = seq;
-  const headings = docHeadings(t);
-  const index = seq.value - 1;
-  if (index >= 0 && index < headings.length) goLockedHeading(t, index);
+  const index = headingIndexForParts(headingNumberParts(t), seq.parts);
+  if (index != null) goLockedHeading(t, index);
   return true;
 }
 function isEditKey(e) {
@@ -4351,7 +4376,8 @@ function onKey(e) {
   if (e.key === 'Escape' && splitOn() && !$('#split-pick').hidden && !document.querySelector('.menu, .overlay')) { handled(); endSplit(); return; }
   if (e.key === 'Escape' && tabSel.size > 1 && !document.querySelector('.menu, .overlay')) { handled(); clearTabSel(); return; }
   if (e.key === 'F8') { handled(); if (t) setLocked(t, !t.locked); return; }
-  if (t && t.locked && lockedHeadingKey(e, t)) return;
+  if (t && t.locked && headingNavKey(e, t, true)) return;
+  if (t && !t.locked && outlineFocused() && headingNavKey(e, t, false)) return;
   if (ctrl && e.shiftKey && !e.altKey && code === 'KeyC' && t && !isTypingField()) { handled(); copyPlainText(t); return; }
   if (t && t.locked && isEditKey(e)) { handled(); showLockedToast(); return; }
   if (ctrl && !e.shiftKey && !e.altKey && e.code === 'KeyA' && t && !isTypingField()) { handled(); selectAllDoc(t); return; }

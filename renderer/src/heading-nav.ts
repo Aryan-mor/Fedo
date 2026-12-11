@@ -1,11 +1,12 @@
 /**
- * Safe-mode heading jumps. Digits on the number row or the numpad pick a heading.
- * A digit within HEADING_DIGIT_GAP_MS of the previous one is appended, so 1 then 1
- * is heading 11 and 1, 1, 0 is heading 110. Left steps to the previous heading and
- * right to the next, in document order. Up and down stay free so the page can still scroll.
+ * Heading jumps. Digits on the number row or the numpad pick a heading.
+ * A digit within HEADING_DIGIT_GAP_MS is appended, so 1 then 1 is heading 11.
+ * A dot starts the next part, so 2, then ., then 1 is the first subheading under 2.
+ * Left steps to the previous heading and right to the next, in document order.
+ * Up and down stay free so the page can still scroll.
  */
 
-/** Digits typed at least this close together belong to one heading number. */
+/** Keys typed at least this close together belong to one heading number. */
 export const HEADING_DIGIT_GAP_MS = 500;
 
 export interface MdHeading {
@@ -14,14 +15,20 @@ export interface MdHeading {
   line: number;
 }
 
-/** One heading number built from digits, and when the latest digit arrived. */
+/** One heading number being typed, such as 2.1, and when the latest key arrived. */
 export interface HeadingDigitSeq {
-  /** 1-based heading number typed so far. */
-  value: number;
+  /** Parts of the number. [2, 1] is heading 2.1. */
+  parts: number[];
+  /** The next digit starts another part, because a dot was just typed. */
+  afterDot: boolean;
   at: number;
 }
 
+/** A digit, or the dot that separates 2 from 1 in 2.1. */
+export type HeadingSeqKey = { kind: 'digit'; digit: number } | { kind: 'dot' };
+
 const DIGIT_KEY = /^(?:Digit|Numpad)(\d)$/;
+const DOT_KEY = new Set(['.', '\u066B', '\u06D4']);
 
 /** 0–9 from the number row or the numpad, or null when `code` is not a digit key. */
 export function headingDigitFromCode(code: string): number | null {
@@ -30,14 +37,73 @@ export function headingDigitFromCode(code: string): number | null {
   return Number(digit);
 }
 
+/** The period between the parts of a heading number, on the main keyboard or the numpad. */
+export function isHeadingDot(code: string, key: string): boolean {
+  return code === 'Period' || code === 'NumpadDecimal' || DOT_KEY.has(key);
+}
+
 /**
- * Fold `digit` into the number being typed. A digit that arrives within `gap` ms
- * continues it. A later digit starts a new number, and zero never starts one.
+ * Fold a digit or a dot into the number being typed. A key within `gap` ms continues it.
+ * A later key starts a new number. Zero never starts a number or a part after a dot.
  */
-export function nextHeadingNumber(prev: HeadingDigitSeq | null, digit: number, now: number, gap: number): HeadingDigitSeq | null {
-  if (prev != null && now - prev.at <= gap) return { value: prev.value * 10 + digit, at: now };
-  if (digit === 0) return null;
-  return { value: digit, at: now };
+export function nextHeadingSequence(prev: HeadingDigitSeq | null, key: HeadingSeqKey, now: number, gap: number): HeadingDigitSeq | null {
+  const live = prev != null && now - prev.at <= gap ? prev : null;
+  if (key.kind === 'dot') {
+    if (live == null || live.afterDot) return null;
+    return { parts: live.parts, afterDot: true, at: now };
+  }
+  if (live != null) {
+    if (live.afterDot) {
+      if (key.digit === 0) return null;
+      return { parts: [...live.parts, key.digit], afterDot: false, at: now };
+    }
+    const parts = live.parts.slice();
+    const last = parts[parts.length - 1];
+    if (last == null) return null;
+    parts[parts.length - 1] = last * 10 + key.digit;
+    return { parts, afterDot: false, at: now };
+  }
+  if (key.digit === 0) return null;
+  return { parts: [key.digit], afterDot: false, at: now };
+}
+
+/**
+ * Heading numbers from each item's parent index. −1 is a top-level heading.
+ * The first subheading under heading 2 is [2, 1].
+ */
+export function headingNumbers(parents: readonly number[]): number[][] {
+  const parts: number[][] = [];
+  const counts = new Map<number, number>();
+  for (let i = 0; i < parents.length; i++) {
+    const parent = parents[i];
+    if (parent == null) {
+      parts.push([]);
+      continue;
+    }
+    const n = (counts.get(parent) ?? 0) + 1;
+    counts.set(parent, n);
+    if (parent < 0) {
+      parts.push([n]);
+      continue;
+    }
+    const base = parts[parent];
+    parts.push(base == null || base.length === 0 ? [n] : [...base, n]);
+  }
+  return parts;
+}
+
+/** Index of the heading whose number is `parts`, or null when none matches. */
+export function headingIndexForParts(numbers: readonly (readonly number[])[], parts: readonly number[]): number | null {
+  for (let i = 0; i < numbers.length; i++) {
+    const n = numbers[i];
+    if (n == null || n.length !== parts.length) continue;
+    let same = true;
+    for (let j = 0; j < parts.length; j++) {
+      if (n[j] !== parts[j]) { same = false; break; }
+    }
+    if (same) return i;
+  }
+  return null;
 }
 
 /** −1 for the previous heading (ArrowLeft), +1 for the next (ArrowRight). */
